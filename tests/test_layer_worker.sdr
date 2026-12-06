@@ -5,16 +5,16 @@ use std.sync.{MVar, mvarNew, mvarTake, mvarPut}
 use compress.{MkBytes as CompMkBytes, gzipDecompress, bytesToString}
 use cloudflare.worker.{Get as CfGet, Request as CfRequest}
 use web.core.{
-    Method, Get, Post, Options, RequestParts, Response, Bytes,
+    Method, Get, Head, Post, Options, RequestParts, Response, Bytes,
     BodyFile, BodyUpgrade,
     headersEmpty, headersSet, headersAppend, requestExtension,
-    responseText, responseSetHeader, sseResponse, sseData,
+    responseBytes, responseText, responseSetHeader, sseResponse, sseData, stringToImmBytes,
     get, post, with, buildRouter, routerLayer,
 }
 use web.layer.{
     corsLayerDefault, corsLayerAllowOrigin,
     requestIdLayerCounter,
-    gzipLayer,
+    gzipLayer, isAlreadyCompressedContentType, servePrecompressedBytes,
     signBearerToken, verifyBearerToken, bearerAuthLayer,
     loggerLayer,
 }
@@ -203,7 +203,75 @@ def testGzipAndBearerAuth(): Void = {
     let rUtf8Range = testRequest(gzEdgeClient, Get, "/utf8-small", utf8Hdrs, "");
     assertEqInt("gz_utf8_range_206", rUtf8Range.status, 206);
     assertEqInt("gz_utf8_range_len", immArrayLen(rUtf8Range.bodyBytes), 1);
-    assertEqInt("gz_utf8_range_byte", immArrayGet(rUtf8Range.bodyBytes, 0), 228)
+    assertEqInt("gz_utf8_range_byte", immArrayGet(rUtf8Range.bodyBytes, 0), 228);
+
+    // Smart MIME skip: already-compressed formats are skipped by GzipLayer, while SVG/WASM are still compressed
+    assertTrue("mime_skip_png", isAlreadyCompressedContentType("image/png"));
+    assertTrue("mime_skip_mp4", isAlreadyCompressedContentType("video/mp4; codecs=avc1"));
+    assertTrue("mime_skip_woff2", isAlreadyCompressedContentType("font/woff2"));
+    assertTrue("mime_skip_zip", isAlreadyCompressedContentType("application/zip"));
+    assertTrue("mime_keep_svg", !isAlreadyCompressedContentType("image/svg+xml; charset=utf-8"));
+    assertTrue("mime_keep_wasm", !isAlreadyCompressedContentType("application/wasm"));
+
+    let rawAssetBytes = stringToImmBytes(big + big);
+    let gzAssetBytes = match compress.gzipCompressLevel(CompMkBytes(rawAssetBytes, immArrayLen(rawAssetBytes)), 6) {
+        Ok(CompMkBytes(arr, n)) -> {
+            let out = arrayNew(n, 0);
+            let k = cell 0;
+            while (@k < n) {
+                arraySet(out, @k, immArrayGet(arr, @k) & 255);
+                k <- @k + 1
+            };
+            arrayFreeze(out)
+        },
+        Err(_) -> panic("precompress test fixture failed"),
+    };
+    let smartBase = match buildRouter((), [
+        get("/icon.png", () -> responseBytes(200, "image/png", rawAssetBytes)),
+        get("/logo.svg", () -> responseBytes(200, "image/svg+xml", rawAssetBytes)),
+        get("/app.wasm", (parts: RequestParts) -> servePrecompressedBytes(
+            parts,
+            "application/wasm",
+            "\"wasm-v1\"",
+            "no-cache",
+            rawAssetBytes,
+            gzAssetBytes,
+        )),
+    ]) {
+        Ok(r) -> r,
+        Err(e) -> panic(e),
+    };
+    let smartClient = testClient(routerLayer(gzipLayer(16, 6), smartBase));
+
+    let rPng = testRequest(smartClient, Get, "/icon.png", aeHdr, "");
+    assertEqInt("smart_png_200", rPng.status, 200);
+    assertTrue("smart_png_no_ce", match testRespHeader(rPng, "content-encoding") { None -> true, Some(_) -> false });
+    assertEqInt("smart_png_raw_len", immArrayLen(rPng.bodyBytes), immArrayLen(rawAssetBytes));
+
+    let rSvg = testRequest(smartClient, Get, "/logo.svg", aeHdr, "");
+    assertEqInt("smart_svg_200", rSvg.status, 200);
+    assertEq("smart_svg_ce", match testRespHeader(rSvg, "content-encoding") { Some(v) -> v, None -> "" }, "gzip");
+
+    // Pre-compressed helper: gzip + ETag + 304 + HEAD + identity fallback
+    let rPreGz = testRequest(smartClient, Get, "/app.wasm", aeHdr, "");
+    assertEqInt("pre_gz_200", rPreGz.status, 200);
+    assertEq("pre_gz_ce", match testRespHeader(rPreGz, "content-encoding") { Some(v) -> v, None -> "" }, "gzip");
+    assertEq("pre_gz_etag", match testRespHeader(rPreGz, "etag") { Some(v) -> v, None -> "" }, "W/\"wasm-v1-gzip\"");
+    assertEqInt("pre_gz_len", immArrayLen(rPreGz.bodyBytes), immArrayLen(gzAssetBytes));
+
+    let rPre304 = testRequest(smartClient, Get, "/app.wasm", headersSet(aeHdr, "if-none-match", "W/\"wasm-v1-gzip\""), "");
+    assertEqInt("pre_gz_304", rPre304.status, 304);
+    assertEqInt("pre_gz_304_empty", immArrayLen(rPre304.bodyBytes), 0);
+
+    let rPreHead = testRequest(smartClient, Head, "/app.wasm", aeHdr, "");
+    assertEqInt("pre_head_200", rPreHead.status, 200);
+    assertEq("pre_head_ce", match testRespHeader(rPreHead, "content-encoding") { Some(v) -> v, None -> "" }, "gzip");
+    assertEqInt("pre_head_empty", immArrayLen(rPreHead.bodyBytes), 0);
+
+    let rPrePlain = testGet(smartClient, "/app.wasm");
+    assertEqInt("pre_plain_200", rPrePlain.status, 200);
+    assertTrue("pre_plain_no_ce", match testRespHeader(rPrePlain, "content-encoding") { None -> true, Some(_) -> false });
+    assertEq("pre_plain_etag", match testRespHeader(rPrePlain, "etag") { Some(v) -> v, None -> "" }, "\"wasm-v1\"")
 }
 
 def testWorkerAdapter(): Void = {

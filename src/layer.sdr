@@ -20,7 +20,7 @@ use web.core.{
     BodyEmpty, BodyText, BodyBytes,
     ApiError, Unauthorized,
     Layer, IntoResponse, intoResponse,
-    headersGet, headersGetAll, headersHas, headersSet, headersRemove,
+    headersEmpty, headersGet, headersGetAll, headersHas, headersSet, headersRemove,
     isBodylessStatus, stringToImmBytes,
     methodToString, requestExtension, requestSetExtension, requestSetHeader,
     responseEmpty, responseSetHeader,
@@ -285,6 +285,105 @@ def acceptsGzip(acceptEncoding: String): Bool = {
     @found
 }
 
+/// Return `true` when `contentType` denotes a media type that is already compressed
+/// (or a streaming event feed) so `GzipLayer` / HMR caches skip redundant CPU work.
+pub def isAlreadyCompressedContentType(contentType: String): Bool = {
+    let n = strLen(contentType);
+    let semi = cell 0;
+    while (@semi < n && strByteAt(contentType, @semi) != 59) {
+        semi <- @semi + 1
+    };
+    let mime = asciiLower(trimOws(strSlice(contentType, 0, @semi)));
+    if (strLen(mime) == 0) {
+        false
+    } else if (strStartsWith(mime, "video/") || strStartsWith(mime, "audio/")) {
+        true
+    } else if (strStartsWith(mime, "image/")) {
+        mime != "image/svg+xml"
+            && mime != "image/bmp"
+            && mime != "image/x-icon"
+            && mime != "image/vnd.microsoft.icon"
+    } else {
+        mime == "font/woff"
+            || mime == "font/woff2"
+            || mime == "text/event-stream"
+            || mime == "application/zip"
+            || mime == "application/gzip"
+            || mime == "application/x-gzip"
+            || mime == "application/zstd"
+            || mime == "application/br"
+            || mime == "application/x-bzip2"
+            || mime == "application/x-xz"
+            || mime == "application/x-7z-compressed"
+            || mime == "application/x-rar-compressed"
+            || mime == "application/pdf"
+            || mime == "application/ogg"
+    }
+}
+
+/// Return `true` unless `hdrs` declares an already-compressed `Content-Type`.
+pub def isCompressibleHeaders(hdrs: Headers): Bool = match headersGet(hdrs, "content-type") {
+    Some(ct) -> !isAlreadyCompressedContentType(ct),
+    None -> true,
+}
+
+/// Return `true` when `parts` negotiates `Accept-Encoding: gzip` (respecting `q=0`).
+pub def requestAcceptsGzip(parts: RequestParts): Bool = match headersGet(parts.headers, "accept-encoding") {
+    Some(ae) -> acceptsGzip(ae),
+    None -> false,
+}
+
+/// Serve a pre-compressed in-memory asset with `Accept-Encoding: gzip`, variant-specific `ETag`,
+/// `If-None-Match` (`304 Not Modified`), `Vary: Accept-Encoding`, `Cache-Control`, and `HEAD` support.
+///
+/// When `gzBytes` is empty or the client does not accept gzip, serves `rawBytes` uncompressed while
+/// preserving `Vary: Accept-Encoding` whenever a compressed variant exists.
+pub def servePrecompressedBytes(
+    parts: RequestParts,
+    contentType: String,
+    baseEtag: String,
+    cacheControl: String,
+    rawBytes: ImmArray Int,
+    gzBytes: ImmArray Int,
+): Response = {
+    let hasGz = immArrayLen(gzBytes) > 0;
+    let useGz = hasGz && requestAcceptsGzip(parts);
+    let bodyBytes = if (useGz) gzBytes else rawBytes;
+    let etagOpt = if (strLen(baseEtag) == 0) {
+        None
+    } else if (useGz) {
+        Some(deriveGzipEtag(baseEtag))
+    } else {
+        Some(baseEtag)
+    };
+    let h0 = headersSet(headersEmpty(), "content-type", contentType);
+    let h1 = match etagOpt {
+        Some(et) -> headersSet(h0, "etag", et),
+        None -> h0,
+    };
+    let h2 = if (strLen(cacheControl) > 0) headersSet(h1, "cache-control", cacheControl) else h1;
+    let h3 = if (hasGz) headersSet(h2, "vary", "Accept-Encoding") else h2;
+    let h4 = if (useGz) headersSet(h3, "content-encoding", "gzip") else h3;
+    if ((parts.method == Get || parts.method == Head) && gzipIfNoneMatchMatchesOpt(parts.headers, etagOpt)) {
+        toNotModifiedResponse(h4)
+    } else {
+        let h5 = headersSet(h4, "content-length", intToStr(immArrayLen(bodyBytes)));
+        if (parts.method == Head) {
+            Response {
+                status: 200,
+                headers: h5,
+                body: BodyEmpty,
+            }
+        } else {
+            Response {
+                status: 200,
+                headers: h5,
+                body: BodyBytes(bodyBytes),
+            }
+        }
+    }
+}
+
 def immBytesToCompBytes(bs: ImmArray Int): CompBytes = CompMkBytes(bs, immArrayLen(bs))
 
 def compBytesToImmArray(cb: CompBytes): ImmArray Int = match cb {
@@ -355,6 +454,10 @@ def gzipIfNoneMatchMatchesOpt(reqHdrs: Headers, etagOpt: Option String): Bool = 
     };
     @matched
 }
+
+/// Return `true` when `reqHdrs`'s `If-None-Match` header matches `etag` (RFC 9110 weak comparison).
+pub def etagMatchesIfNoneMatch(reqHdrs: Headers, etag: String): Bool =
+    gzipIfNoneMatchMatchesOpt(reqHdrs, Some(etag))
 
 def isIfNoneMatchHit(reqMethod: Method, origHdrs: Headers, status: Int, respHdrs: Headers): Bool =
     status >= 200
@@ -636,6 +739,8 @@ def processGzipOnce(
         appendVary(resp, "Accept-Encoding")
     } else if (isBodylessStatus(resp.status)) {
         resp
+    } else if (!isCompressibleHeaders(resp.headers)) {
+        finishUncompressedOnce(req, deferRange, resp)
     } else {
         match resp.body {
             BodyText(s) -> {

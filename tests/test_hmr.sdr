@@ -13,12 +13,13 @@
 ///   - Failing build command broadcasts `error` with compiler output AND persists error for new clients
 ///   - `stopHmrDevServer` cleanly closes active SSE connections without hanging
 
-use std.bytes.{bytesNew, bytesPushByte, bytesToString}
+use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
 use std.conc.{spawn, await}
 use std.str.{intToStr, strContains}
 use sys.fs.{mkdirAll, writeFile, removeDirAll}
 use sys.net.{TcpStream, tcpConnect, tcpWrite, tcpRead, tcpSetReadTimeout, tcpClose}
 use sys.time.{nowMs, sleepMs}
+use compress.{MkBytes as CompMkBytes, gzipDecompress, bytesToString as compBytesToString}
 use web.core.{
     RequestParts, Response,
     get, buildRouter, routerLayer, responseText,
@@ -131,6 +132,62 @@ def testPureHelpers(): Void = {
     assertTrue("sse error", strContains(f5, "event: error\n") && strContains(f5, "type error"))
 }
 
+def findSubstr(hay: String, needle: String): Option Int = {
+    let nh = strLen(hay);
+    let nn = strLen(needle);
+    if (nn == 0) {
+        Some(0)
+    } else {
+        let i = cell 0;
+        let found: Cell (Option Int) = cell None;
+        while (@i + nn <= nh && match @found { None -> true, Some(_) -> false }) {
+            let j = cell 0;
+            let ok = cell true;
+            while (@j < nn && @ok) {
+                if (strByteAt(hay, @i + @j) != strByteAt(needle, @j)) {
+                    ok <- false
+                } else ();
+                j <- @j + 1
+            };
+            if (@ok) {
+                found <- Some(@i)
+            } else ();
+            i <- @i + 1
+        };
+        @found
+    }
+}
+
+def extractHdr(raw: String, keyLower: String): String =
+    match findSubstr(raw, keyLower) {
+        None -> "",
+        Some(idx) -> {
+            let start = idx + strLen(keyLower);
+            let n = strLen(raw);
+            let end = cell start;
+            while (@end < n && strByteAt(raw, @end) != 13 && strByteAt(raw, @end) != 10) {
+                end <- @end + 1
+            };
+            strSlice(raw, start, @end)
+        },
+    }
+
+def extractBodyBytes(raw: String): ImmArray Int =
+    match findSubstr(raw, "\r\n\r\n") {
+        None -> arrayFreeze(arrayNew(0, 0)),
+        Some(idx) -> {
+            let start = idx + 4;
+            let len = strLen(raw) - start;
+            let out = arrayNew(len, 0);
+            let i = cell 0;
+            while (@i < len) {
+                arraySet(out, @i, strByteAt(raw, start + @i) & 255);
+                i <- @i + 1
+            };
+            arrayFreeze(out)
+        },
+    }
+
 def testHmrLayerWatcherAndSse(): Void = {
     let tag = intToStr(nowMs() & 2147483647);
     let tmpRoot = "/tmp/web_hmr_test_" + tag;
@@ -139,8 +196,16 @@ def testHmrLayerWatcherAndSse(): Void = {
     let _ = mkdirAll(srcDir);
     let _ = mkdirAll(staticDir);
     let _ = writeFile(srcDir + "/app.sdr", "def v(): Int = 1\n");
-    let _ = writeFile(staticDir + "/index.html", "<!doctype html><html><head><title>HMR</title></head><body>ok</body></html>");
-    let _ = writeFile(staticDir + "/app.js", "export const ver = 1;\n");
+    let _ = writeFile(staticDir + "/index.html", "<!doctype html><html><head><meta charset=\"utf-8\"><title>HMR</title><style>body{margin:0;padding:0;background:#111;color:#eee;font-family:system-ui,sans-serif;}</style></head><body><div id=\"root\">ok - padding for gzip threshold check padding padding padding padding padding</div></body></html>");
+    let bigJsBuf = bytesNew();
+    let bi = cell 0;
+    while (@bi < 20) {
+        bytesPushStr(bigJsBuf, "export const verLine = 'compressible hmr asset payload repeated';\n");
+        bi <- @bi + 1
+    };
+    let bigJsText = "export const ver = 1;\n" + bytesToString(bigJsBuf);
+    let _ = writeFile(staticDir + "/app.js", bigJsText);
+    let _ = writeFile(staticDir + "/icon.png", "PNG_FAKE_ALREADY_COMPRESSED:" + bigJsText);
 
     let cfg0 = hmrConfig(srcDir, staticDir, ["/bin/sh", "-c", "echo built-ok"]);
     let cfg = HmrConfig {
@@ -173,11 +238,48 @@ def testHmrLayerWatcherAndSse(): Void = {
     let port = runningServerPort(srv);
     hmrStart(hub);
 
-    // 1. Live static index.html gets no-store + <meta name="carafe-hmr"> injection
+    // 1. Live static index.html gets no-store + <meta name="carafe-hmr"> injection (and gzip when requested)
     let idxResp = httpRoundtrip(port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
     assertTrue("index 200", strContains(idxResp, "HTTP/1.1 200 OK"));
     assertTrue("index no-store", strContains(idxResp, "cache-control: no-store"));
     assertTrue("index meta injected", strContains(idxResp, "<meta name=\"carafe-hmr\" content=\"/__hmr\" />"));
+
+    let idxGzResp = httpRoundtrip(port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
+    assertTrue("index gz 200", strContains(idxGzResp, "HTTP/1.1 200 OK"));
+    assertTrue("index gz ce", strContains(idxGzResp, "content-encoding: gzip"));
+    assertTrue("index gz no-store", strContains(idxGzResp, "cache-control: no-store"));
+    let idxGzBody = extractBodyBytes(idxGzResp);
+    match gzipDecompress(CompMkBytes(idxGzBody, immArrayLen(idxGzBody))) {
+        Ok(dec) -> assertTrue("index gz roundtrip meta", strContains(compBytesToString(dec), "<meta name=\"carafe-hmr\" content=\"/__hmr\" />")),
+        Err(_) -> panic("HMR HTML gzipDecompress failed"),
+    };
+
+    // 1b. Non-HTML static asset gets cached gzip + ETag + 304 Not Modified; PNG skips gzip
+    let jsGzResp = httpRoundtrip(port, "GET /app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
+    assertTrue("js gz 200", strContains(jsGzResp, "HTTP/1.1 200 OK"));
+    assertTrue("js gz ce", strContains(jsGzResp, "content-encoding: gzip"));
+    assertTrue("js gz cache-control", strContains(jsGzResp, "cache-control: no-cache"));
+    assertTrue("js gz vary", strContains(jsGzResp, "vary: Accept-Encoding"));
+    let jsEtag = extractHdr(jsGzResp, "etag: ");
+    assertTrue("js gz etag", strContains(jsEtag, "-gz\""));
+    let jsGzBody = extractBodyBytes(jsGzResp);
+    assertTrue("js gz smaller", immArrayLen(jsGzBody) < strLen(bigJsText));
+    match gzipDecompress(CompMkBytes(jsGzBody, immArrayLen(jsGzBody))) {
+        Ok(dec) -> assertEq("js gz roundtrip", compBytesToString(dec), bigJsText),
+        Err(_) -> panic("HMR JS gzipDecompress failed"),
+    };
+    // Repeat hits in-RAM cache and returns 304 on matching If-None-Match
+    let js304 = httpRoundtrip(port, "GET /app.js HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + jsEtag + "\r\nConnection: close\r\n\r\n");
+    assertTrue("js gz 304", strContains(js304, "HTTP/1.1 304 Not Modified"));
+    assertEq("js gz 304 etag", extractHdr(js304, "etag: "), jsEtag);
+
+    let pngResp = httpRoundtrip(port, "GET /icon.png HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
+    assertTrue("png 200", strContains(pngResp, "HTTP/1.1 200 OK"));
+    assertTrue("png no gzip", !strContains(pngResp, "content-encoding: gzip"));
+    let pngEtag = extractHdr(pngResp, "etag: ");
+    assertTrue("png etag", strLen(pngEtag) > 4);
+    let png304 = httpRoundtrip(port, "GET /icon.png HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + pngEtag + "\r\nConnection: close\r\n\r\n");
+    assertTrue("png 304", strContains(png304, "HTTP/1.1 304 Not Modified"));
 
     // 2. Non-static API route passes straight through HmrLayer to wrapped router
     let apiResp = httpRoundtrip(port, "GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");

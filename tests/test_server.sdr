@@ -12,14 +12,15 @@
 /// - Graceful shutdown (`stopServer`)
 
 use std.buf.{bufNew, bufPushByte, bufToString}
+use std.bytes.{bytesNew, bytesPushByte}
 use std.str.{intToStr, strContains}
 use std.sync.{AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd, chanTryRecv}
 use std.task.{spawn}
-use sys.fs.{mkdirAll, writeFile, removeDirAll, removeFile}
+use sys.fs.{mkdirAll, writeFile, writeFileBytes, removeDirAll, removeFile}
 use sys.net.{TcpStream, tcpConnect, tcpWrite, tcpWritePtr, tcpReadPtr, tcpSetReadTimeout, tcpClose}
 use sys.proc.{command, run}
 use sys.time.{nowMs, monotonicMs, sleepMs}
-use compress.{MkBytes as CompMkBytes, gzipDecompress, bytesToString}
+use compress.{MkBytes as CompMkBytes, bytesFromString, gzipCompressLevel, gzipDecompress, bytesToString}
 use net.ws.{WsText, WsPing, WsPong, WsClose, wsConnect, wsSendTextMasked, wsRecv, wsSendClose, wsClose}
 use web.core.{
     RequestParts, Response, BodyFile, Json, Path, Text, Bytes,
@@ -1569,8 +1570,85 @@ def testStaticSha256Vectors(): Void = {
     )
 }
 
+def testStaticGzSidecar(): Void = {
+    let dir = "/tmp/web_sdr_gz_sidecar_" + intToStr(nowMs() & 2147483647);
+    let _ = mkdirAll(dir);
+    let rawJs = "export const bundle = 'precompressed sidecar payload repeated repeated repeated repeated';\n";
+    let _ = writeFile(dir + "/bundle.js", rawJs);
+    let gzBuf = bytesNew();
+    let gzBytes = match gzipCompressLevel(bytesFromString(rawJs), 9) {
+        Ok(CompMkBytes(arr, n)) -> {
+            let out = arrayNew(n, 0);
+            let i = cell 0;
+            while (@i < n) {
+                let b = immArrayGet(arr, @i) & 255;
+                arraySet(out, @i, b);
+                bytesPushByte(gzBuf, b);
+                i <- @i + 1
+            };
+            arrayFreeze(out)
+        },
+        Err(_) -> panic("sidecar gzipCompressLevel failed"),
+    };
+    let _ = writeFileBytes(dir + "/bundle.js.gz", gzBuf);
+
+    let r0 = match buildRouter((), [staticDirRoute("/assets", dir)]) {
+        Ok(r) -> r,
+        Err(e) -> panic(e),
+    };
+    let srv = match startServer(serverConfig("127.0.0.1", 0), routerLayer(gzipLayer(16, 6), r0)) {
+        Ok(s) -> s,
+        Err(e) -> panic(e),
+    };
+    let port = runningServerPort(srv);
+
+    // 1. Accept-Encoding: gzip serves bundle.js.gz directly with text/javascript + -gz ETag + Vary
+    let gzRaw = sendRawOnce(port, "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
+    let gzStr = immToStr(gzRaw);
+    let gzHdrEnd = findHeaderEnd(gzStr);
+    assertTrue("sidecar_hdr_end", gzHdrEnd > 0);
+    assertTrue("sidecar_200", strContains(gzStr, "HTTP/1.1 200 OK"));
+    assertTrue("sidecar_ce_gzip", strContains(gzStr, "content-encoding: gzip"));
+    assertTrue("sidecar_ct_js", strContains(gzStr, "content-type: text/javascript; charset=utf-8"));
+    assertTrue("sidecar_vary", strContains(gzStr, "vary: Accept-Encoding"));
+    let gzEtag = extractHeaderLineValue(gzStr, "etag: ");
+    assertTrue("sidecar_etag_gz", strContains(gzEtag, "-gz\""));
+    let gzBodyLen = immArrayLen(gzRaw) - gzHdrEnd;
+    assertTrue("sidecar_exact_len", gzBodyLen == immArrayLen(gzBytes));
+    let gzSliceMut = arrayNew(gzBodyLen, 0);
+    let gi = cell 0;
+    while (@gi < gzBodyLen) {
+        arraySet(gzSliceMut, @gi, immArrayGet(gzRaw, gzHdrEnd + @gi));
+        gi <- @gi + 1
+    };
+    let gzSlice = arrayFreeze(gzSliceMut);
+    match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
+        Ok(dec) -> assertEq("sidecar_roundtrip", bytesToString(dec), rawJs),
+        Err(_) -> panic("sidecar gzipDecompress failed"),
+    };
+
+    // 2. If-None-Match with sidecar ETag returns 304 Not Modified
+    let r304 = immToStr(sendRawOnce(
+        port,
+        "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + gzEtag + "\r\nConnection: close\r\n\r\n",
+    ));
+    assertTrue("sidecar_304", strContains(r304, "HTTP/1.1 304 Not Modified"));
+
+    // 3. Without Accept-Encoding: gzip, serves uncompressed bundle.js with Vary: Accept-Encoding
+    let rPlain = immToStr(sendRawOnce(port, "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+    assertTrue("sidecar_plain_200", strContains(rPlain, "HTTP/1.1 200 OK"));
+    assertTrue("sidecar_plain_no_ce", !strContains(rPlain, "content-encoding: gzip"));
+    assertTrue("sidecar_plain_vary", strContains(rPlain, "vary: Accept-Encoding"));
+    assertTrue("sidecar_plain_body", strContains(rPlain, "precompressed sidecar payload"));
+
+    stopServer(srv);
+    let _ = removeDirAll(dir);
+    ()
+}
+
 pub def main(): Void = {
     testStaticSha256Vectors();
+    testStaticGzSidecar();
     testFullServer();
     testMaxReqAndBoundedShutdown();
     printLn("PASS [test_server]")

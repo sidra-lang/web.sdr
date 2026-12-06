@@ -54,6 +54,7 @@ use web.core.{
     responseEmpty, responseText,
     stringToImmBytes, immBytesToString,
 }
+use web.layer.{requestAcceptsGzip}
 use web.path.{resolveStaticPath, trimTrailingSlashes}
 use web.proto.{
     ProtoError, ParsedRequestLine, RawHeader, BodyFraming,
@@ -2262,11 +2263,24 @@ pub def guessMimeType(path: String): String = {
     else if (strEndsWith(lower, ".css")) "text/css; charset=utf-8"
     else if (strEndsWith(lower, ".js") || strEndsWith(lower, ".mjs")) "text/javascript; charset=utf-8"
     else if (strEndsWith(lower, ".json")) "application/json; charset=utf-8"
+    else if (strEndsWith(lower, ".webmanifest")) "application/manifest+json; charset=utf-8"
+    else if (strEndsWith(lower, ".xml")) "application/xml; charset=utf-8"
     else if (strEndsWith(lower, ".txt")) "text/plain; charset=utf-8"
     else if (strEndsWith(lower, ".svg")) "image/svg+xml"
     else if (strEndsWith(lower, ".png")) "image/png"
     else if (strEndsWith(lower, ".jpg") || strEndsWith(lower, ".jpeg")) "image/jpeg"
     else if (strEndsWith(lower, ".gif")) "image/gif"
+    else if (strEndsWith(lower, ".webp")) "image/webp"
+    else if (strEndsWith(lower, ".avif")) "image/avif"
+    else if (strEndsWith(lower, ".ico")) "image/x-icon"
+    else if (strEndsWith(lower, ".woff")) "font/woff"
+    else if (strEndsWith(lower, ".woff2")) "font/woff2"
+    else if (strEndsWith(lower, ".pdf")) "application/pdf"
+    else if (strEndsWith(lower, ".mp4")) "video/mp4"
+    else if (strEndsWith(lower, ".webm")) "video/webm"
+    else if (strEndsWith(lower, ".mp3")) "audio/mpeg"
+    else if (strEndsWith(lower, ".zip")) "application/zip"
+    else if (strEndsWith(lower, ".gz")) "application/gzip"
     else if (strEndsWith(lower, ".wasm")) "application/wasm"
     else "application/octet-stream"
 }
@@ -2678,6 +2692,99 @@ def readStaticMmapSnapshot(realPath: String): Result StaticMmapSnapshot String =
         }
     })
 
+def withStaticSidecarHeaders(res: StaticEvalResult, isGz: Bool, hasSidecar: Bool): StaticEvalResult =
+    if (!hasSidecar) {
+        res
+    } else {
+        let patch = (hdrs: Headers) -> {
+            let h1 = headersSet(hdrs, "vary", "Accept-Encoding");
+            if (isGz) headersSet(headersRemove(h1, "accept-ranges"), "content-encoding", "gzip") else h1
+        };
+        match res {
+            StaticEvalEmpty { status, headers } -> StaticEvalEmpty { status: status, headers: patch(headers) },
+            StaticEvalBytes { status, headers, bytes } -> StaticEvalBytes { status: status, headers: patch(headers), bytes: bytes },
+            StaticEvalFile { status, headers, path, offset, length } ->
+                StaticEvalFile { status: status, headers: patch(headers), path: path, offset: offset, length: length },
+        }
+    }
+
+def tagSidecarEtag(etag: String, isGz: Bool): String =
+    if (!isGz) {
+        etag
+    } else {
+        let n = strLen(etag);
+        if (n >= 2 && strByteAt(etag, n - 1) == 34) {
+            strSlice(etag, 0, n - 1) + "-gz\""
+        } else {
+            etag + "-gz"
+        }
+    }
+
+def evalStaticRealPath(
+    parts: RequestParts,
+    realPath: String,
+    mime: String,
+    isGz: Bool,
+    hasSidecar: Bool,
+): Result StaticEvalResult ApiError = {
+    let statSz = match fileSize(realPath) {
+        Some(n) -> n,
+        None -> intToI64(-1),
+    };
+    let evalRes = if (statSz == intToI64(0)) {
+        let emptyHash = staticSha256Hex(arrayFreeze(arrayNew(0, 0)));
+        let etag = tagSidecarEtag("\"" + strSlice(emptyHash, 0, 32) + "\"", isGz);
+        Ok(evalStaticWithSnapshot(parts, mime, etag, intToI64(0), StaticEmpty))
+    } else if (statSz > staticSingleMmapMaxBytes64()) {
+        let mtime = match fileMtimeMs(realPath) {
+            Ok(ms) -> ms,
+            Err(_) -> intToI64(0),
+        };
+        let weakEtag = tagSidecarEtag("W/\"" + i64ToStr(statSz) + "-" + i64ToStr(mtime) + "\"", isGz);
+        Ok(evalStaticWithSnapshot(parts, mime, weakEtag, statSz, StaticFilePath(realPath)))
+    } else {
+        match readStaticMmapSnapshot(realPath) {
+            Err(_) -> Err(NotFound("failed to open static file")),
+            Ok(SnapEmpty) -> {
+                let emptyHash = staticSha256Hex(arrayFreeze(arrayNew(0, 0)));
+                let etag = tagSidecarEtag("\"" + strSlice(emptyHash, 0, 32) + "\"", isGz);
+                Ok(evalStaticWithSnapshot(parts, mime, etag, intToI64(0), StaticEmpty))
+            },
+            Ok(SnapLarge { size }) -> {
+                let mtime = match fileMtimeMs(realPath) {
+                    Ok(ms) -> ms,
+                    Err(_) -> intToI64(0),
+                };
+                let weakEtag = tagSidecarEtag("W/\"" + i64ToStr(size) + "-" + i64ToStr(mtime) + "\"", isGz);
+                Ok(evalStaticWithSnapshot(parts, mime, weakEtag, size, StaticFilePath(realPath)))
+            },
+            Ok(SnapMapped { size, bytes, strongEtag }) ->
+                Ok(evalStaticWithSnapshot(parts, mime, tagSidecarEtag(strongEtag, isGz), size, StaticMapped(bytes))),
+        }
+    };
+    match evalRes {
+        Ok(r) -> Ok(withStaticSidecarHeaders(r, isGz, hasSidecar)),
+        Err(e) -> Err(e),
+    }
+}
+
+/// Resolve `rawRelPath` inside `rootDir` (applying `defaultFile` for directory/empty paths)
+/// with lexical traversal guards AND POSIX `realpath` symlink root containment.
+/// Returns `Some(realPath)` only when a regular contained file exists.
+pub def resolveStaticContainedFile(rootDir: String, defaultFile: String, rawRelPath: String): Option String =
+    if (strLen(rootDir) == 0) {
+        None
+    } else match resolveStaticPath(rootDir, rawRelPath, defaultFile) {
+        Err(_) -> None,
+        Ok(fullPath) ->
+            if (!fileExists(fullPath) || isDir(fullPath)) {
+                None
+            } else match resolveContainedRealPath(rootDir, fullPath) {
+                None -> None,
+                Some(realPath) -> if (isDir(realPath)) None else Some(realPath),
+            },
+    }
+
 def serveStaticFileEval(rootDir: String, defaultFile: String, rawRelPath: String, parts: RequestParts): Result StaticEvalResult ApiError =
     if (strLen(rootDir) == 0) {
         Err(NotFound("empty static root directory"))
@@ -2695,40 +2802,23 @@ def serveStaticFileEval(rootDir: String, defaultFile: String, rawRelPath: String
                                 Err(NotFound("static file not found"))
                             } else {
                                 let mime = guessMimeType(realPath);
-                                let statSz = match fileSize(realPath) {
-                                    Some(n) -> n,
-                                    None -> intToI64(-1),
-                                };
-                                if (statSz == intToI64(0)) {
-                                    let emptyHash = staticSha256Hex(arrayFreeze(arrayNew(0, 0)));
-                                    let etag = "\"" + strSlice(emptyHash, 0, 32) + "\"";
-                                    Ok(evalStaticWithSnapshot(parts, mime, etag, intToI64(0), StaticEmpty))
-                                } else if (statSz > staticSingleMmapMaxBytes64()) {
-                                    let mtime = match fileMtimeMs(realPath) {
-                                        Ok(ms) -> ms,
-                                        Err(_) -> intToI64(0),
-                                    };
-                                    let weakEtag = "W/\"" + i64ToStr(statSz) + "-" + i64ToStr(mtime) + "\"";
-                                    Ok(evalStaticWithSnapshot(parts, mime, weakEtag, statSz, StaticFilePath(realPath)))
-                                } else {
-                                    match readStaticMmapSnapshot(realPath) {
-                                        Err(_) -> Err(NotFound("failed to open static file")),
-                                        Ok(SnapEmpty) -> {
-                                            let emptyHash = staticSha256Hex(arrayFreeze(arrayNew(0, 0)));
-                                            let etag = "\"" + strSlice(emptyHash, 0, 32) + "\"";
-                                            Ok(evalStaticWithSnapshot(parts, mime, etag, intToI64(0), StaticEmpty))
-                                        },
-                                        Ok(SnapLarge { size }) -> {
-                                            let mtime = match fileMtimeMs(realPath) {
-                                                Ok(ms) -> ms,
-                                                Err(_) -> intToI64(0),
-                                            };
-                                            let weakEtag = "W/\"" + i64ToStr(size) + "-" + i64ToStr(mtime) + "\"";
-                                            Ok(evalStaticWithSnapshot(parts, mime, weakEtag, size, StaticFilePath(realPath)))
-                                        },
-                                        Ok(SnapMapped { size, bytes, strongEtag }) ->
-                                            Ok(evalStaticWithSnapshot(parts, mime, strongEtag, size, StaticMapped(bytes))),
+                                let gzCand = realPath + ".gz";
+                                let gzRealOpt = if (!strEndsWith(asciiLower(realPath), ".gz") && fileExists(gzCand) && !isDir(gzCand)) {
+                                    match resolveContainedRealPath(rootDir, gzCand) {
+                                        Some(gzReal) if (!isDir(gzReal)) -> Some(gzReal),
+                                        _ -> None,
                                     }
+                                } else {
+                                    None
+                                };
+                                match gzRealOpt {
+                                    Some(gzReal) ->
+                                        if (requestAcceptsGzip(parts) && !headersHas(parts.headers, "range")) {
+                                            evalStaticRealPath(parts, gzReal, mime, true, true)
+                                        } else {
+                                            evalStaticRealPath(parts, realPath, mime, false, true)
+                                        },
+                                    None -> evalStaticRealPath(parts, realPath, mime, false, false),
                                 }
                             },
                     }

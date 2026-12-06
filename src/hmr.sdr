@@ -25,24 +25,29 @@ use std.conc.{
     Chan, chanNew, chanSend, chanTryRecv, chanClose, chanIsClosed,
     Actor, actorSpawn, actorSend, actorStop,
 }
-use std.list.{listRev}
+use std.list.{listFilter, listRev}
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.str.{intToStr, strContains, strEndsWith, strStartsWith}
 use sys.fs.{fileExists, isDir, readDir, fileMtimeMs, fileSize}
 use sys.proc.{Command, command, cmdCwd, cmdOwnGroup, runTimeout, Exited, Signaled}
 use sys.time.{monotonicMs, sleepMs}
+use compress.{Bytes as CompBytes, MkBytes as CompMkBytes, gzipCompressLevel}
 use json.{stringify as jsonStringify}
 use web.core.{
     Method, Get, Head, Post,
     Request, RequestParts, Response, BodyEmpty, BodyText, BodyBytes,
     Layer, Route, get, buildRouter, routerLayer,
-    headersEmpty, headersGet, headersSet, headersRemove,
+    headersEmpty, headersGet, headersHas, headersSet, headersRemove,
     responseEmpty, responseText, responseSetHeader,
     sseStream, sseEvent, immBytesToString, stringToImmBytes,
 }
+use web.layer.{etagMatchesIfNoneMatch, isAlreadyCompressedContentType, requestAcceptsGzip}
 use web.proto.{asciiLower}
-use web.server.{ServerConfig, RunningServer, serveStaticFile, startServer, stopServer}
+use web.server.{
+    ServerConfig, RunningServer, guessMimeType, resolveStaticContainedFile,
+    serveStaticFile, startServer, stopServer,
+}
 
 // ============================================================================
 // 1. Public HMR Events, Configuration & Build Result Types
@@ -222,6 +227,15 @@ data HmrHubState {
     }
 }
 
+data HmrStaticCacheEntry {
+    HmrStaticCacheEntry {
+        path: String,
+        mtimeMs: Int,
+        size: Int,
+        gzBytes: ImmArray Int,
+    }
+}
+
 /// Thread-safe (`Send`) HMR state hub, build coordinator, and SSE event broadcaster.
 pub opaque data HmrHub {
     HmrHub {
@@ -230,6 +244,7 @@ pub opaque data HmrHub {
         stopped: AtomicInt,
         state: MVar HmrHubState,
         watcher: MVar(Option(Actor Int)),
+        staticCache: MVar(List HmrStaticCacheEntry),
     }
 }
 
@@ -246,21 +261,22 @@ pub def hmrHubNew(cfg: HmrConfig): HmrHub = HmrHub {
         subs: Nil,
     }),
     watcher: mvarNew(None),
+    staticCache: mvarNew(Nil),
 }
 
 /// Return the configuration of `hub`.
 pub def hmrHubConfig(hub: HmrHub): HmrConfig = match hub {
-    HmrHub { cfg, version: _, stopped: _, state: _, watcher: _ } -> cfg,
+    HmrHub { cfg, version: _, stopped: _, state: _, watcher: _, staticCache: _ } -> cfg,
 }
 
 /// Return the current monotonic build version of `hub`.
 pub def hmrHubVersion(hub: HmrHub): Int = match hub {
-    HmrHub { cfg: _, version, stopped: _, state: _, watcher: _ } -> atomicLoad(version),
+    HmrHub { cfg: _, version, stopped: _, state: _, watcher: _, staticCache: _ } -> atomicLoad(version),
 }
 
 /// Return the number of currently connected SSE subscribers on `hub`.
 pub def hmrSubscriberCount(hub: HmrHub): Int = match hub {
-    HmrHub { cfg: _, version: _, stopped: _, state, watcher: _ } -> {
+    HmrHub { cfg: _, version: _, stopped: _, state, watcher: _, staticCache: _ } -> {
         let st = mvarTake(state);
         let cnt = cell 0;
         let cur = cell st.subs;
@@ -280,7 +296,7 @@ pub def hmrSubscriberCount(hub: HmrHub): Int = match hub {
 
 /// Format the current build state of `hub` as JSON (`{"version":...,"status":...,"error":...,"durationMs":...}`).
 pub def hmrStatusJson(hub: HmrHub): String = match hub {
-    HmrHub { cfg: _, version, stopped: _, state, watcher: _ } -> {
+    HmrHub { cfg: _, version, stopped: _, state, watcher: _, staticCache: _ } -> {
         let st = mvarTake(state);
         let ver = atomicLoad(version);
         let sStatus = st.status;
@@ -315,7 +331,7 @@ def removeSubById(subs: List HmrSub, targetId: Int): List HmrSub = {
 
 /// Broadcast `ev` to all active SSE subscribers on `hub` and update hub status.
 pub def hmrPublish(hub: HmrHub, ev: HmrEvent): Void = match hub {
-    HmrHub { cfg: _, version: _, stopped: _, state, watcher: _ } -> {
+    HmrHub { cfg: _, version: _, stopped: _, state, watcher: _, staticCache: _ } -> {
         let st = mvarTake(state);
         let (nextStatus, nextErr, nextDur) = match ev {
             HmrConnected { version: _, status, error } -> (status, error, st.lastDurationMs),
@@ -350,7 +366,7 @@ pub def hmrPublish(hub: HmrHub, ev: HmrEvent): Void = match hub {
 }
 
 def hmrRegisterSub(hub: HmrHub): (Int, Chan HmrEvent, HmrEvent) = match hub {
-    HmrHub { cfg: _, version, stopped: _, state, watcher: _ } -> {
+    HmrHub { cfg: _, version, stopped: _, state, watcher: _, staticCache: _ } -> {
         let ch: Chan HmrEvent = chanNew(64);
         let st = mvarTake(state);
         let id = st.nextSubId;
@@ -372,7 +388,7 @@ def hmrRegisterSub(hub: HmrHub): (Int, Chan HmrEvent, HmrEvent) = match hub {
 }
 
 def hmrUnregisterSub(hub: HmrHub, subId: Int, ch: Chan HmrEvent): Void = match hub {
-    HmrHub { cfg: _, version: _, stopped: _, state, watcher: _ } -> {
+    HmrHub { cfg: _, version: _, stopped: _, state, watcher: _, staticCache: _ } -> {
         chanClose(ch);
         let st = mvarTake(state);
         let kept = removeSubById(st.subs, subId);
@@ -548,7 +564,7 @@ def combineBuildOutput(stdout: String, stderr: String): String =
 /// Execute one synchronous rebuild cycle on `hub` (`buildCmd`), broadcasting `building` before
 /// and `reload` / `full-reload` / `error` upon completion.
 pub def hmrTriggerBuild(hub: HmrHub, changed: List String, forceFullReload: Bool): HmrBuildResult = match hub {
-    HmrHub { cfg, version, stopped: _, state: _, watcher: _ } -> {
+    HmrHub { cfg, version, stopped: _, state: _, watcher: _, staticCache: _ } -> {
         let nextVer = atomicAdd(version, 1) + 1;
         let t0 = monotonicMs();
         hmrPublish(hub, HmrBuilding { version: nextVer, changed: changed });
@@ -614,7 +630,7 @@ pub def hmrTriggerBuild(hub: HmrHub, changed: List String, forceFullReload: Bool
 
 /// Start the background filesystem watcher actor for `hub` (idempotent; runs on a dedicated OS thread).
 pub def hmrStart(hub: HmrHub): Void = match hub {
-    HmrHub { cfg, version: _, stopped, state: _, watcher } -> {
+    HmrHub { cfg, version: _, stopped, state: _, watcher, staticCache: _ } -> {
         let curOpt = mvarTake(watcher);
         match curOpt {
             Some(_) -> mvarPut(watcher, curOpt),
@@ -655,7 +671,7 @@ pub def hmrStart(hub: HmrHub): Void = match hub {
 
 /// Stop the watcher actor and cleanly close all live `/__hmr` SSE client channels.
 pub def hmrStop(hub: HmrHub): Void = match hub {
-    HmrHub { cfg: _, version: _, stopped, state, watcher } -> {
+    HmrHub { cfg: _, version: _, stopped, state, watcher, staticCache: _ } -> {
         atomicStore(stopped, 1);
         let st = mvarTake(state);
         let cur = cell st.subs;
@@ -690,7 +706,7 @@ pub def hmrStop(hub: HmrHub): Void = match hub {
 
 /// Handle `GET <hmrPath>` with a live chunked Server-Sent Events stream backed by `hub`.
 pub def hmrSseHandler(hub: HmrHub): Response = match hub {
-    HmrHub { cfg, version: _, stopped, state: _, watcher: _ } -> {
+    HmrHub { cfg, version: _, stopped, state: _, watcher: _, staticCache: _ } -> {
         let (subId, ch, initEv) = hmrRegisterSub(hub);
         let sentInit = cell false;
         let closed = cell false;
@@ -733,58 +749,242 @@ pub def hmrSseHandler(hub: HmrHub): Response = match hub {
     },
 }
 
+def hmrStaticCacheRef(hub: HmrHub): MVar (List HmrStaticCacheEntry) = match hub {
+    HmrHub { cfg: _, version: _, stopped: _, state: _, watcher: _, staticCache } -> staticCache,
+}
+
+def hmrCompBytesToImm(cb: CompBytes): ImmArray Int = match cb {
+    CompMkBytes(arr, n) ->
+        if (immArrayLen(arr) == n) {
+            arr
+        } else {
+            let out = arrayNew(n, 0);
+            let i = cell 0;
+            while (@i < n) {
+                arraySet(out, @i, immArrayGet(arr, @i) & 255);
+                i <- @i + 1
+            };
+            arrayFreeze(out)
+        },
+}
+
+def hmrGzipBytes(raw: ImmArray Int): Option (ImmArray Int) =
+    if (immArrayLen(raw) < 256) {
+        None
+    } else match gzipCompressLevel(CompMkBytes(raw, immArrayLen(raw)), 4) {
+        Ok(cb) -> Some(hmrCompBytesToImm(cb)),
+        Err(_) -> None,
+    }
+
+def hmrFindCachedGz(entries: List HmrStaticCacheEntry, path: String, mtimeMs: Int, size: Int): Option (ImmArray Int) = {
+    let cur = cell entries;
+    let found: Cell (Option (ImmArray Int)) = cell None;
+    while (match @cur { Nil -> false, Cons(_, _) -> true } && match @found { None -> true, Some(_) -> false }) {
+        match @cur {
+            Nil -> (),
+            Cons(e, rest) -> {
+                cur <- rest;
+                if (e.path == path && e.mtimeMs == mtimeMs && e.size == size) {
+                    found <- Some(e.gzBytes)
+                } else ()
+            },
+        }
+    };
+    @found
+}
+
+def hmrTakeFirst(xs: List HmrStaticCacheEntry, limit: Int): List HmrStaticCacheEntry = {
+    let cur = cell xs;
+    let cnt = cell 0;
+    let outRev: Cell (List HmrStaticCacheEntry) = cell Nil;
+    while (match @cur { Nil -> false, Cons(_, _) -> true } && @cnt < limit) {
+        match @cur {
+            Nil -> (),
+            Cons(x, rest) -> {
+                cur <- rest;
+                outRev <- Cons(x, @outRev);
+                cnt <- @cnt + 1
+            },
+        }
+    };
+    listRev(@outRev)
+}
+
+def hmrUpsertCachedGz(cache: MVar (List HmrStaticCacheEntry), entry: HmrStaticCacheEntry): Void = {
+    let prev = mvarTake(cache);
+    let kept = listFilter(prev, (e: HmrStaticCacheEntry) -> e.path != entry.path);
+    mvarPut(cache, Cons(entry, hmrTakeFirst(kept, 63)))
+}
+
 def stripLeadingSlash(p: String): String =
     if (strStartsWith(p, "/")) strSlice(p, 1, strLen(p)) else p
 
-def serveDevStaticIfPresent(cfg: HmrConfig, parts: RequestParts): Option Response =
+def hmrFreshRawParts(parts: RequestParts): RequestParts = {
+    let h1 = headersRemove(parts.headers, "if-none-match");
+    let h2 = headersRemove(h1, "if-range");
+    let h3 = headersRemove(h2, "range");
+    let h4 = headersRemove(h3, "accept-encoding");
+    RequestParts {
+        method: Get,
+        path: parts.path,
+        rawQuery: parts.rawQuery,
+        headers: h4,
+        pathParams: parts.pathParams,
+        extensions: parts.extensions,
+        httpVersionMinor: parts.httpVersionMinor,
+    }
+}
+
+def serveDevStaticIfPresent(hub: HmrHub, parts: RequestParts): Option Response = {
+    let cfg = hmrHubConfig(hub);
     if (strLen(cfg.staticDir) == 0 || (parts.method != Get && parts.method != Head)) {
         None
     } else {
-        // Strip conditional cache headers so dev mode always serves fresh disk artifacts
-        let freshHdrs = headersRemove(headersRemove(parts.headers, "if-none-match"), "if-range");
-        let freshParts = RequestParts {
-            method: parts.method,
-            path: parts.path,
-            rawQuery: parts.rawQuery,
-            headers: freshHdrs,
-            pathParams: parts.pathParams,
-            extensions: parts.extensions,
-            httpVersionMinor: parts.httpVersionMinor,
-        };
         let rel = stripLeadingSlash(parts.path);
-        let resp = serveStaticFile(cfg.staticDir, "index.html", rel, freshParts);
-        if (resp.status == 404) {
-            None
-        } else {
-            let h1 = headersSet(
-                headersRemove(resp.headers, "etag"),
-                "cache-control",
-                "no-store, no-cache, must-revalidate",
-            );
-            let isHtml = match headersGet(h1, "content-type") {
-                Some(ct) -> strStartsWith(asciiLower(ct), "text/html"),
-                None -> false,
-            };
-            if (cfg.injectClientMeta && resp.status == 200 && isHtml) {
-                match resp.body {
-                    BodyBytes(bs) -> {
-                        let patched = hmrInjectMetaHtml(immBytesToString(bs), cfg.hmrPath);
-                        let pBytes = stringToImmBytes(patched);
-                        let h2 = headersSet(h1, "content-length", intToStr(immArrayLen(pBytes)));
-                        Some(Response { status: resp.status, headers: h2, body: BodyBytes(pBytes) })
-                    },
-                    BodyText(txt) -> {
-                        let patched = hmrInjectMetaHtml(txt, cfg.hmrPath);
-                        let h2 = headersSet(h1, "content-length", intToStr(strLen(patched)));
-                        Some(Response { status: resp.status, headers: h2, body: BodyText(patched) })
-                    },
-                    _ -> Some(Response { status: resp.status, headers: h1, body: resp.body }),
+        match resolveStaticContainedFile(cfg.staticDir, "index.html", rel) {
+            None -> None,
+            Some(realPath) -> {
+                let mime = guessMimeType(realPath);
+                let isHtml = strStartsWith(asciiLower(mime), "text/html");
+                let acceptsGz = requestAcceptsGzip(parts);
+                if (isHtml) {
+                    let resp = serveStaticFile(cfg.staticDir, "index.html", rel, hmrFreshRawParts(parts));
+                    if (resp.status == 404) {
+                        None
+                    } else {
+                        let h1 = headersSet(
+                            headersRemove(headersRemove(resp.headers, "etag"), "accept-ranges"),
+                            "cache-control",
+                            "no-store, no-cache, must-revalidate",
+                        );
+                        let rawBytesOpt: Option (ImmArray Int) = if (cfg.injectClientMeta && resp.status == 200) {
+                            match resp.body {
+                                BodyBytes(bs) -> Some(stringToImmBytes(hmrInjectMetaHtml(immBytesToString(bs), cfg.hmrPath))),
+                                BodyText(txt) -> Some(stringToImmBytes(hmrInjectMetaHtml(txt, cfg.hmrPath))),
+                                _ -> None,
+                            }
+                        } else {
+                            match resp.body {
+                                BodyBytes(bs) -> Some(bs),
+                                BodyText(txt) -> Some(stringToImmBytes(txt)),
+                                _ -> None,
+                            }
+                        };
+                        match rawBytesOpt {
+                            None -> Some(Response { status: resp.status, headers: h1, body: resp.body }),
+                            Some(rawBs) -> {
+                                let hVary = headersSet(h1, "vary", "Accept-Encoding");
+                                let (outHdrs, outBs) = if (acceptsGz) {
+                                    match hmrGzipBytes(rawBs) {
+                                        Some(gzBs) -> (headersSet(hVary, "content-encoding", "gzip"), gzBs),
+                                        None -> (hVary, rawBs),
+                                    }
+                                } else {
+                                    (hVary, rawBs)
+                                };
+                                let finalHdrs = headersSet(outHdrs, "content-length", intToStr(immArrayLen(outBs)));
+                                Some(Response {
+                                    status: resp.status,
+                                    headers: finalHdrs,
+                                    body: if (parts.method == Head) BodyEmpty else BodyBytes(outBs),
+                                })
+                            },
+                        }
+                    }
+                } else {
+                    let mtime = match fileMtimeMs(realPath) { Ok(v) -> v, Err(_) -> 0 };
+                    let sz = match fileSize(realPath) { Some(v) -> v, None -> -1 };
+                    let compressible = !isAlreadyCompressedContentType(mime);
+                    let wantsGz = compressible && acceptsGz && sz >= 256 && sz <= 16777216;
+                    let etag = "\"hmr-" + intToStr(mtime) + "-" + intToStr(sz)
+                        + (if (wantsGz) "-gz\"" else "\"");
+                    let baseHdrs0 = headersSet(headersSet(headersEmpty(), "content-type", mime), "etag", etag);
+                    let baseHdrs1 = headersSet(baseHdrs0, "cache-control", "no-cache");
+                    let baseHdrs = if (compressible) headersSet(baseHdrs1, "vary", "Accept-Encoding") else baseHdrs1;
+                    if (sz >= 0 && etagMatchesIfNoneMatch(parts.headers, etag)) {
+                        Some(Response {
+                            status: 304,
+                            headers: baseHdrs,
+                            body: BodyEmpty,
+                        })
+                    } else if (wantsGz) {
+                        let cache = hmrStaticCacheRef(hub);
+                        let snap = mvarTake(cache);
+                        let hitOpt = hmrFindCachedGz(snap, realPath, mtime, sz);
+                        mvarPut(cache, snap);
+                        match hitOpt {
+                            Some(gzBs) -> {
+                                let hGz = headersSet(
+                                    headersSet(baseHdrs, "content-encoding", "gzip"),
+                                    "content-length",
+                                    intToStr(immArrayLen(gzBs)),
+                                );
+                                Some(Response {
+                                    status: 200,
+                                    headers: hGz,
+                                    body: if (parts.method == Head) BodyEmpty else BodyBytes(gzBs),
+                                })
+                            },
+                            None -> {
+                                let rawResp = serveStaticFile(cfg.staticDir, "index.html", rel, hmrFreshRawParts(parts));
+                                if (rawResp.status == 404) {
+                                    None
+                                } else match rawResp.body {
+                                    BodyBytes(rawBs) -> match hmrGzipBytes(rawBs) {
+                                        Some(gzBs) -> {
+                                            hmrUpsertCachedGz(cache, HmrStaticCacheEntry {
+                                                path: realPath,
+                                                mtimeMs: mtime,
+                                                size: sz,
+                                                gzBytes: gzBs,
+                                            });
+                                            let hGz = headersSet(
+                                                headersSet(baseHdrs, "content-encoding", "gzip"),
+                                                "content-length",
+                                                intToStr(immArrayLen(gzBs)),
+                                            );
+                                            Some(Response {
+                                                status: 200,
+                                                headers: hGz,
+                                                body: if (parts.method == Head) BodyEmpty else BodyBytes(gzBs),
+                                            })
+                                        },
+                                        None -> {
+                                            let hRaw = headersSet(baseHdrs, "content-length", intToStr(immArrayLen(rawBs)));
+                                            Some(Response {
+                                                status: 200,
+                                                headers: hRaw,
+                                                body: if (parts.method == Head) BodyEmpty else BodyBytes(rawBs),
+                                            })
+                                        },
+                                    },
+                                    _ -> Some(rawResp),
+                                }
+                            },
+                        }
+                    } else {
+                        let rawResp = serveStaticFile(cfg.staticDir, "index.html", rel, hmrFreshRawParts(parts));
+                        if (rawResp.status == 404) {
+                            None
+                        } else {
+                            let h0 = headersSet(
+                                headersSet(headersRemove(rawResp.headers, "accept-ranges"), "etag", etag),
+                                "cache-control",
+                                "no-cache",
+                            );
+                            let h1 = if (compressible) headersSet(h0, "vary", "Accept-Encoding") else h0;
+                            Some(Response {
+                                status: rawResp.status,
+                                headers: h1,
+                                body: if (parts.method == Head) BodyEmpty else rawResp.body,
+                            })
+                        }
+                    }
                 }
-            } else {
-                Some(Response { status: resp.status, headers: h1, body: resp.body })
-            }
+            },
         }
     }
+}
 
 /// `Send`-safe development HMR middleware layer.
 ///
@@ -824,7 +1024,7 @@ instance Layer HmrLayer s {
                 "cache-control",
                 "no-store",
             )
-        } else match serveDevStaticIfPresent(cfg, req.parts) {
+        } else match serveDevStaticIfPresent(hub, req.parts) {
             Some(staticResp) -> staticResp,
             None -> next(req, st),
         }
