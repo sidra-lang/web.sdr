@@ -3,9 +3,9 @@
 /// Highlights:
 /// - Plain HTTP uses `net.stream.ByteStream` directly (zero OpenSSL calls; works with `TcpStream`
 ///   or any custom `ByteStream`, including `net.tls.TlsStream`).
-/// - Dedicated bounded I/O connection worker pool built on `std.actor` (dedicated OS threads) +
-///   bounded `Chan TcpStream` + `maxConns` admission limit, completely isolated from `std.task`'s
-///   fixed `numCpu()` compute pool.
+/// - Elastic per-connection dispatch onto Sidra's runtime-managed `std.task.spawn` pool, strictly
+///   bounded by `maxConns` admission control (zero head-of-line queueing behind SSE/WebSocket/keep-alive
+///   connections and zero idle pre-spawned worker threads).
 /// - Raw byte-level header validation (rejecting NUL/control bytes before String conversion),
 ///   binary-safe body storage with 64-bit overflow-checked accumulation, `Expect: 100-continue`,
 ///   strict chunk trailer validation, HTTP/1.0 close-delimited streaming, and unified outermost
@@ -1977,56 +1977,8 @@ def handleTcpConnection(
 }
 
 // ============================================================================
-// 7. Dedicated Bounded I/O Worker Pool (`std.actor`) & TCP Server Entrypoints
+// 7. Elastic Bounded Connection Dispatch (`std.task.spawn`) & TCP Server Entrypoints
 // ============================================================================
-
-def spawnIoWorkers(
-    workerCount: Int,
-    connChan: Chan ActiveConn,
-    activeReg: MVar (List ActiveConn),
-    dispatch: (Request) -> Response,
-    cfg: ServerConfig,
-    stoppedFlag: AtomicInt,
-    activeConns: AtomicInt,
-    workerDone: Chan Bool,
-): List (Actor Void) = {
-    let actors: Cell (List (Actor Void)) = cell Nil;
-    let i = cell 0;
-    while (@i < workerCount) {
-        let w: Actor Void = actorSpawn(() -> ());
-        actorSend(w, _ -> {
-            let running = cell true;
-            while (@running) {
-                match chanRecv(connChan) {
-                    None -> running <- false,
-                    Some(ac) -> {
-                        handleTcpConnection(ac, activeReg, dispatch, cfg, stoppedFlag);
-                        let _ = atomicAdd(activeConns, -1);
-                        ()
-                    },
-                }
-            };
-            let _ = chanSend(workerDone, true);
-            ()
-        });
-        actors <- Cons(w, @actors);
-        i <- @i + 1
-    };
-    listRev(@actors)
-}
-
-def stopActors(actors: List (Actor Void)): Void = {
-    let cur = cell actors;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-        match @cur {
-            Nil -> (),
-            Cons(a, rest) -> {
-                actorStop(a);
-                cur <- rest
-            },
-        }
-    }
-}
 
 def runAcceptLoop(
     listener: TcpListener,
@@ -2040,15 +1992,7 @@ def runAcceptLoop(
     doneChanOpt: Option (Chan ShutdownStatus),
 ): ShutdownStatus = {
     let maxC = if (cfg.maxConns > 0) cfg.maxConns else 1;
-    let wCount = if (cfg.ioWorkers > 0) {
-        if (cfg.ioWorkers > maxC) maxC else cfg.ioWorkers
-    } else {
-        1
-    };
-    let connChan: Chan ActiveConn = chanNew(maxC);
-    let workerDone: Chan Bool = chanNew(wCount);
     let nextConnId = atomicNew(1);
-    let workers = spawnIoWorkers(wCount, connChan, activeReg, dispatch, cfg, stoppedFlag, activeConns, workerDone);
 
     while (atomicLoad(stoppedFlag) == 0) {
         match tcpAccept(listener) {
@@ -2073,22 +2017,20 @@ def runAcceptLoop(
                     } else {
                         let cid = atomicAdd(nextConnId, 1);
                         let ac = ActiveConn { id: cid, stream: stream, cancelled: atomicNew(0) };
-                        // Register BEFORE enqueuing so queued connections are also visible to shutdown cancellation
+                        // Register BEFORE spawning so every accepted connection is visible to shutdown cancellation
                         registerActiveConn(activeReg, ac);
-                        let sent = chanSend(connChan, ac);
-                        if (!sent) {
-                            unregisterActiveConn(activeReg, cid);
+                        let _ = spawn(() -> {
+                            handleTcpConnection(ac, activeReg, dispatch, cfg, stoppedFlag);
                             let _ = atomicAdd(activeConns, -1);
-                            let _ = tcpShutdown(stream, ShutdownWrite);
-                            tcpClose(stream)
-                        } else ()
+                            ()
+                        });
+                        ()
                     }
                 },
         }
     };
 
     // Bounded graceful shutdown sharing ONE single deadline with stopServerGraceful.
-    chanClose(connChan);
     closeListenerOnce(listenerClosed, listener);
     let graceMs = if (cfg.shutdownGraceMs > 0) cfg.shutdownGraceMs else 1000;
     let sharedDl = mvarTake(shutdownDeadlineMs);
@@ -2103,16 +2045,7 @@ def runAcceptLoop(
         cancelAllActiveConns(activeReg)
     } else ();
 
-    let drained = cell 0;
-    let drainLimit = if (atomicLoad(activeConns) == 0) deadline + intToI64(50) else deadline;
-    while (@drained < wCount && monotonicMs() <= drainLimit) {
-        match chanTryRecv(workerDone) {
-            Some(_) -> drained <- @drained + 1,
-            None -> sleepMs(2),
-        }
-    };
-    if (@drained == wCount && atomicLoad(activeConns) == 0) {
-        stopActors(workers);
+    if (atomicLoad(activeConns) == 0) {
         match doneChanOpt {
             Some(ch) -> {
                 let _ = chanSend(ch, ShutdownClean);
@@ -2123,8 +2056,8 @@ def runAcceptLoop(
         ShutdownClean
     } else {
         let rem = atomicLoad(activeConns);
-        let status = ShutdownTimedOut { remainingConns: if (rem > 0) rem else (wCount - @drained) };
-        // Report ShutdownTimedOut immediately right on deadline, then reap remaining workers in background.
+        let status = ShutdownTimedOut { remainingConns: if (rem > 0) rem else 1 };
+        // Report ShutdownTimedOut immediately right on deadline, then wait for cancelled tasks to unwind.
         match doneChanOpt {
             Some(ch) -> {
                 let _ = chanSend(ch, status);
@@ -2132,13 +2065,9 @@ def runAcceptLoop(
             },
             None -> (),
         };
-        while (@drained < wCount) {
-            match chanRecv(workerDone) {
-                Some(_) -> drained <- @drained + 1,
-                None -> drained <- wCount,
-            }
+        while (atomicLoad(activeConns) > 0) {
+            sleepMs(2)
         };
-        stopActors(workers);
         status
     }
 }
