@@ -17,8 +17,8 @@ Official Sidra Web backend framework (`web` v0.1).
 4. **Formal Verification (`sidra verify`)**:
    - Keep all protocol parsing (`web.proto`) and URL/path normalization (`web.path`) kernels marked `verified def` with `while` loops + `invariant` + `decreases` (never deep contracted recursion).
    - Every `verified def` MUST pass `sidra verify` with 0 failures and 0 `unknown` obligations.
-5. **Dedicated Bounded I/O Worker Pool (`web.server`)**:
-   - Never run blocking socket I/O loops directly on `std.task`'s fixed `numCpu()` compute pool; keep connections on the dedicated bounded `std.actor` worker pool (`maxConns` + `ioWorkers`).
+5. **Elastic Bounded Connection Dispatch (`web.server`)**:
+   - Accepted connections are strictly bounded by `maxConns` (immediately returning `503` when full) and dispatched directly onto Sidra's runtime-managed elastic `std.task.spawn` pool (with stall-rescue auto-scaling and idle thread retirement) so long-lived SSE, WebSocket, and idle keep-alive connections never starve subsequent requests behind a fixed `ioWorkers` queue (`ServerConfig.ioWorkers` is retained for source compatibility).
    - Keep `web.server` generic over `net.stream.ByteStream` with zero OpenSSL calls on plain HTTP paths, and reuse `net.ws.wsAcceptKey` + `net.ws.WsConn` for RFC 6455 WebSocket upgrades.
 6. **Sidra Taste**:
    - Zero `Mk*` constructor prefixes in any public or internal ADT.

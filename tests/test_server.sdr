@@ -27,7 +27,7 @@ use web.core.{
     WsFrameText, WsFrameBinary, WsFramePing, WsFrameClose, UpgradeConn,
     FromJson, ToJson,
     headersEmpty, headersGet, headersSet, isValidUtf8Bytes, stringToImmBytes,
-    responseEmpty, responseText, responseSetHeader, sseResponse, sseData, sseEvent,
+    responseEmpty, responseText, responseSetHeader, sseResponse, sseStream, sseData, sseEvent,
     get, post, head, with, buildRouter, routerLayer,
 }
 use web.layer.{gzipLayer, signBearerToken, bearerAuthLayer, corsLayerDefault}
@@ -1646,10 +1646,125 @@ def testStaticGzSidecar(): Void = {
     ()
 }
 
+/// Elastic per-connection dispatch: long-lived SSE + idle keep-alive connections exceeding legacy
+/// `ioWorkers` must NEVER starve subsequent requests while under `maxConns`.
+def testElasticConnsNoSseStarvation(): Void = {
+    let releaseSse = atomicNew(0);
+    let activeSse = atomicNew(0);
+    let r0 = match buildRouter((), [
+        get("/fast", () -> "fast-ok"),
+        get("/sse", () -> {
+            let sentFirst = cell false;
+            let _ = atomicAdd(activeSse, 1);
+            sseStream(() -> {
+                if (!@sentFirst) {
+                    sentFirst <- true;
+                    Some(sseEvent("init", "ready"))
+                } else {
+                    while (atomicLoad(releaseSse) == 0) {
+                        sleepMs(10)
+                    };
+                    None
+                }
+            })
+        }),
+    ]) {
+        Ok(r) -> r,
+        Err(e) -> panic(e),
+    };
+    let cfg0 = serverConfig("127.0.0.1", 0);
+    let cfg = ServerConfig {
+        host: cfg0.host,
+        port: 0,
+        maxConns: 16,
+        ioWorkers: 2,
+        keepAliveTimeoutMs: 5000,
+        readTimeoutMs: 5000,
+        writeTimeoutMs: 5000,
+        maxHeaderBytes: cfg0.maxHeaderBytes,
+        maxHeaderCount: cfg0.maxHeaderCount,
+        maxBodyBytes: 4096i64,
+        maxRequestsPerConn: 10,
+        shutdownGraceMs: 1000,
+    };
+    let srv = match startServer(cfg, r0) {
+        Ok(s) -> s,
+        Err(e) -> panic("startServer elastic failed: " + e),
+    };
+    let port = runningServerPort(srv);
+
+    // Hold 4 long-lived SSE streams + 4 idle keep-alive sockets simultaneously (8 > ioWorkers=2).
+    let sseConns: Cell (List TcpStream) = cell Nil;
+    let i = cell 0;
+    while (@i < 4) {
+        let s = match tcpConnect("127.0.0.1", port) {
+            Ok(c) -> c,
+            Err(e) -> panic("sse connect failed: " + e),
+        };
+        let _ = tcpSetReadTimeout(s, 2000);
+        let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        sseConns <- Cons(s, @sseConns);
+        i <- @i + 1
+    };
+    let waitStart = monotonicMs();
+    while (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000i64) {
+        sleepMs(5)
+    };
+    assertTrue("elastic_4_sse_active", atomicLoad(activeSse) == 4);
+
+    let kaConns: Cell (List TcpStream) = cell Nil;
+    let j = cell 0;
+    while (@j < 4) {
+        let k = match tcpConnect("127.0.0.1", port) {
+            Ok(c) -> c,
+            Err(e) -> panic("ka connect failed: " + e),
+        };
+        let _ = tcpSetReadTimeout(k, 2000);
+        let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+        let rka = readOneHttpResponse(k);
+        assertTrue("elastic_ka_ok", strContains(rka, "fast-ok"));
+        kaConns <- Cons(k, @kaConns);
+        j <- @j + 1
+    };
+
+    // With 8 blocking connections active (4x legacy ioWorkers=2), connection #9 must respond immediately.
+    let t0 = monotonicMs();
+    let fastResp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+    let elapsed = monotonicMs() - t0;
+    assertTrue("elastic_fast_200", strContains(fastResp, "HTTP/1.1 200 OK") && strContains(fastResp, "fast-ok"));
+    assertTrue("elastic_fast_no_starvation", elapsed < 500i64);
+
+    // Release SSE and close client sockets cleanly.
+    atomicStore(releaseSse, 1);
+    let cs = cell @sseConns;
+    while (match @cs { Nil -> false, Cons(_, _) -> true }) {
+        match @cs {
+            Nil -> (),
+            Cons(s, rest) -> {
+                tcpClose(s);
+                cs <- rest
+            },
+        }
+    };
+    let ks = cell @kaConns;
+    while (match @ks { Nil -> false, Cons(_, _) -> true }) {
+        match @ks {
+            Nil -> (),
+            Cons(k, rest) -> {
+                tcpClose(k);
+                ks <- rest
+            },
+        }
+    };
+    let shut = stopServerGraceful(srv);
+    assertTrue("elastic_shutdown_clean", match shut { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false })
+}
+
 pub def main(): Void = {
     testStaticSha256Vectors();
     testStaticGzSidecar();
     testFullServer();
     testMaxReqAndBoundedShutdown();
+    testElasticConnsNoSseStarvation();
     printLn("PASS [test_server]")
 }
