@@ -1,0 +1,161 @@
+/// Native QUIC HTTP/SSE server adapter (`web.quic`, zero FFI).
+///
+/// Serves any `web.core.Service svc Request Response` (such as a `Router` wrapped in `Layer`s)
+/// directly over concurrent bidirectional `net.quic.QuicStream`s via `web.server.serveStreamWithHooks`:
+/// - Each HTTP request or SSE stream runs on its own independent QUIC bidirectional stream
+///   (zero head-of-line blocking, zero loopback TCP hop).
+/// - Exposes the underlying `QuicServer`'s bound UDP port, SHA-256 certificate fingerprint,
+///   STUN reflexive discovery, and NAT hole-punching (`quicServerPunch`) on the exact same socket.
+
+use std.option.{Option, Some, None}
+use std.result.{Result, Ok, Err}
+use std.conc.{AtomicInt, atomicAdd, atomicLoad, atomicNew, atomicStore, spawn}
+use std.vec.Vec
+use net.quic.{
+    QuicServer, QuicConn, QuicStream,
+    quicServerBind, quicServerLocalPort, quicServerFingerprint,
+    quicServerGatherSrflx, quicServerPunch, quicServerAcceptConn, quicServerClose,
+    quicConnAcceptStream, quicConnIsClosed, quicConnClose,
+    quicStreamConclude, quicStreamClose
+}
+use web.core.{Request, Response, Service}
+use web.server.{ServerConfig, serveStreamWithHooks}
+
+/// Handle to a running background QUIC server serving a `web.core.Service`.
+pub opaque data RunningQuicServer {
+    quic: QuicServer,
+    port: Int,
+    fingerprint: String,
+    alpn: String,
+    stopped: AtomicInt,
+    activeConns: AtomicInt,
+}
+
+def singleRequestConfig(cfg: ServerConfig): ServerConfig =
+    ServerConfig {
+        host: cfg.host,
+        port: cfg.port,
+        maxConns: cfg.maxConns,
+        ioWorkers: cfg.ioWorkers,
+        keepAliveTimeoutMs: cfg.keepAliveTimeoutMs,
+        readTimeoutMs: cfg.readTimeoutMs,
+        writeTimeoutMs: cfg.writeTimeoutMs,
+        maxHeaderBytes: cfg.maxHeaderBytes,
+        maxHeaderCount: cfg.maxHeaderCount,
+        maxBodyBytes: cfg.maxBodyBytes,
+        maxRequestsPerConn: 1,
+        shutdownGraceMs: cfg.shutdownGraceMs,
+    }
+
+/// Serve all incoming bidirectional streams of a single accepted `QuicConn`.
+pub def (Service svc Request Response, Send svc) => serveQuicConn(
+    conn: QuicConn,
+    svc: svc,
+    cfg: ServerConfig,
+    isStopping: () -> Bool,
+): Void = {
+    let streamCfg = singleRequestConfig(cfg);
+    let more = cell true;
+    while (@more && !isStopping() && !quicConnIsClosed(conn)) {
+        match quicConnAcceptStream(conn, 250) {
+            Err(_) -> more <- false,
+            Ok(None) -> (),
+            Ok(Some(stream)) -> {
+                let _ = spawn(() -> {
+                    serveStreamWithHooks(stream, svc, streamCfg, isStopping, _ -> ());
+                    let _ = quicStreamConclude(stream);
+                    quicStreamClose(stream)
+                });
+                ()
+            },
+        }
+    };
+    quicConnClose(conn)
+}
+
+/// Bind a QUIC server on `cfg.host:cfg.port` (pass `""` or `"::"` for dual-stack IPv4+IPv6)
+/// with the given ALPN (default `"sidra-quic/1"`) and dispatch every QUIC stream directly
+/// through `svc` in memory.
+pub def (Service svc Request Response, Send svc) => startQuicServer(
+    cfg: ServerConfig,
+    alpn: String,
+    svc: svc,
+): Result RunningQuicServer String = {
+    let effAlpn = if (strLen(alpn) > 0) alpn else "sidra-quic/1";
+    let qsrv = quicServerBind(cfg.host, cfg.port, effAlpn)?;
+    let port = quicServerLocalPort(qsrv);
+    let fp = quicServerFingerprint(qsrv);
+    let stopped = atomicNew(0);
+    let activeConns = atomicNew(0);
+    let maxC = if (cfg.maxConns > 0) cfg.maxConns else 128;
+
+    let _ = spawn(() -> {
+        while (atomicLoad(stopped) == 0) {
+            match quicServerAcceptConn(qsrv, 250) {
+                Err(_) -> atomicStore(stopped, 1),
+                Ok(None) -> (),
+                Ok(Some(conn)) ->
+                    if (atomicLoad(stopped) != 0) {
+                        quicConnClose(conn)
+                    } else {
+                        let prev = atomicAdd(activeConns, 1);
+                        if (prev >= maxC) {
+                            let _ = atomicAdd(activeConns, -1);
+                            quicConnClose(conn)
+                        } else {
+                            let _ = spawn(() -> {
+                                serveQuicConn(conn, svc, cfg, () -> atomicLoad(stopped) != 0);
+                                let _ = atomicAdd(activeConns, -1);
+                                ()
+                            });
+                            ()
+                        }
+                    },
+            }
+        }
+    });
+
+    Ok(RunningQuicServer {
+        quic: qsrv,
+        port: port,
+        fingerprint: fp,
+        alpn: effAlpn,
+        stopped: stopped,
+        activeConns: activeConns,
+    })
+}
+
+/// Return the bound UDP port of the running QUIC server.
+pub def runningQuicServerPort(srv: RunningQuicServer): Int = srv.port
+
+/// Return the server's ephemeral SHA-256 certificate fingerprint (`AA:BB:...`) for out-of-band pinning.
+pub def runningQuicServerFingerprint(srv: RunningQuicServer): String = srv.fingerprint
+
+/// Return the negotiated ALPN protocol string.
+pub def runningQuicServerAlpn(srv: RunningQuicServer): String = srv.alpn
+
+/// Return the current number of active QUIC peer connections.
+pub def runningQuicServerActiveConns(srv: RunningQuicServer): Int = atomicLoad(srv.activeConns)
+
+/// Discover the server's public reflexive `(ip, port)` via STUN on the live QUIC UDP socket.
+pub def runningQuicServerGatherSrflx(
+    srv: RunningQuicServer,
+    stunServers: Vec String,
+    timeoutMs: Int,
+): Option (String, Int) =
+    quicServerGatherSrflx(srv.quic, stunServers, timeoutMs)
+
+/// Send STUN NAT hole-punch packets from the live QUIC UDP socket toward `remoteIp:remotePort`.
+pub def runningQuicServerPunch(
+    srv: RunningQuicServer,
+    remoteIp: String,
+    remotePort: Int,
+    burstCount: Int,
+): Result Void String =
+    quicServerPunch(srv.quic, remoteIp, remotePort, burstCount)
+
+/// Stop the running QUIC server and close its underlying UDP socket.
+pub def stopQuicServer(srv: RunningQuicServer): Void = {
+    atomicStore(srv.stopped, 1);
+    quicServerClose(srv.quic)
+}
