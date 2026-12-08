@@ -1,0 +1,95 @@
+/// End-to-end test for `web.quic` (`startQuicServer` + `Router` + concurrent REST & SSE over QUIC).
+
+use std.result.{Result, Ok, Err}
+use std.str.{strContains}
+use sys.io.eprintLn
+use sys.proc.exit
+use net.quic.{
+    QuicStream, quicConnect, quicConnOpenStream, quicConnClose,
+    quicStreamWrite, quicStreamRead, quicStreamConclude, quicStreamClose
+}
+use web.core.{
+    Response, Text, buildRouter, get, post, responseText, responseJsonRaw, sseResponse, sseEvent
+}
+use web.server.{serverConfig}
+use web.quic.{
+    startQuicServer, runningQuicServerPort, runningQuicServerFingerprint, stopQuicServer
+}
+
+def assertTrue(label: String, ok: Bool): Result Void String =
+    if (ok) Ok(()) else Err("assertion failed: " + label)
+
+def readAllStream(st: QuicStream): Result String String = {
+    let acc = cell "";
+    let more = cell true;
+    while (@more) {
+        let chunk = quicStreamRead(st, 4096)?;
+        if (strLen(chunk) == 0) more <- false
+        else acc <- @acc + chunk
+    };
+    Ok(@acc)
+}
+
+def handlePing(): Response = responseText(200, "pong-quic")
+
+def handleEcho(body: Text): Response = match body {
+    Text(s) -> responseJsonRaw(200, "{\"echo\":\"" + s + "\"}"),
+}
+
+def handleEvents(): Response = sseResponse(emit -> {
+    let _ = emit(sseEvent("ready", "ok"));
+    let _ = emit(sseEvent("done", "bye"));
+    ()
+})
+
+def runTest(): Result Void String = {
+    let app = buildRouter((), [
+        get("/api/ping", handlePing),
+        post("/api/echo", handleEcho),
+        get("/api/events", handleEvents),
+    ])?;
+
+    let cfg = serverConfig("127.0.0.1", 0);
+    let srv = startQuicServer(cfg, "loom-quic/1", app)?;
+    let port = runningQuicServerPort(srv);
+    let fp = runningQuicServerFingerprint(srv);
+
+    let conn = quicConnect("127.0.0.1", port, "loom-quic/1", fp, 4000)?;
+
+    // Stream 1: GET /api/ping
+    let s1 = quicConnOpenStream(conn)?;
+    quicStreamWrite(s1, "GET /api/ping HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+    quicStreamConclude(s1)?;
+    let r1 = readAllStream(s1)?;
+    quicStreamClose(s1);
+    assertTrue("GET /api/ping 200", strContains(r1, "200 OK") && strContains(r1, "pong-quic"))?;
+
+    // Stream 2: POST /api/echo
+    let s2 = quicConnOpenStream(conn)?;
+    quicStreamWrite(s2, "POST /api/echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nhello")?;
+    quicStreamConclude(s2)?;
+    let r2 = readAllStream(s2)?;
+    quicStreamClose(s2);
+    assertTrue("POST /api/echo 200", strContains(r2, "200 OK") && strContains(r2, "\"echo\":\"hello\""))?;
+
+    // Stream 3: SSE /api/events
+    let s3 = quicConnOpenStream(conn)?;
+    quicStreamWrite(s3, "GET /api/events HTTP/1.1\r\nHost: localhost\r\nAccept: text/event-stream\r\n\r\n")?;
+    quicStreamConclude(s3)?;
+    let r3 = readAllStream(s3)?;
+    quicStreamClose(s3);
+    assertTrue(
+        "SSE /api/events stream",
+        strContains(r3, "text/event-stream") && strContains(r3, "event: ready") && strContains(r3, "event: done"),
+    )?;
+
+    quicConnClose(conn);
+    stopQuicServer(srv);
+    printLn("  [PASS] web.quic: startQuicServer direct Router GET + POST + SSE over QUIC streams");
+    Ok(())
+}
+
+pub def main(): Void = match runTest() {
+    Ok(()) -> (),
+    Err(e) -> { eprintLn("FAIL: " + e); exit(1) },
+}

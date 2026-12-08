@@ -18,11 +18,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Clang, OpenSSL 3 & Z3 (Linux)
+      - name: Install Clang, Build Tools & Z3 (Linux)
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
           sudo apt-get update
-          sudo apt-get install -y clang lld xz-utils pkg-config libssl-dev curl ca-certificates python3-pip
+          sudo apt-get install -y clang lld xz-utils pkg-config curl ca-certificates python3-pip perl make
           python3 -m pip install --break-system-packages z3-solver
           Z3_BIN="$(python3 -c 'import os, z3; print(os.path.join(os.path.dirname(z3.__file__), "bin", "z3"))' 2>/dev/null || true)"
           if [ -x "$Z3_BIN" ]; then
@@ -31,6 +31,37 @@ jobs:
             sudo apt-get install -y z3
           fi
           z3 --version
+
+      - name: Cache OpenSSL 3.6.2 (with QUIC server/client support)
+        id: cache-openssl
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/openssl-3.6.2
+          key: openssl-3.6.2-v1-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build OpenSSL 3.6.2 (on cache miss)
+        if: steps.cache-openssl.outputs.cache-hit != 'true'
+        run: |
+          SRC="$(mktemp -d)"
+          curl -fL --retry 3 -o "$SRC/openssl.tar.gz" \
+            "https://github.com/openssl/openssl/releases/download/openssl-3.6.2/openssl-3.6.2.tar.gz"
+          tar -xzf "$SRC/openssl.tar.gz" -C "$SRC" --strip-components=1
+          (
+            cd "$SRC"
+            ./Configure linux-x86_64 \
+              --prefix="$HOME/.local/openssl-3.6.2" \
+              --libdir=lib \
+              no-docs no-tests no-apps \
+              -Wl,-rpath,"$HOME/.local/openssl-3.6.2/lib"
+            make -j"$(nproc)" build_libs
+            make install_dev
+          )
+          rm -rf "$SRC"
+
+      - name: Configure OpenSSL 3.6.2 pkg-config & runtime path
+        run: |
+          echo "PKG_CONFIG_PATH=$HOME/.local/openssl-3.6.2/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$HOME/.local/openssl-3.6.2/lib" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -74,7 +105,7 @@ jobs:
           sidra fmt --check examples/worker/src/main.sdr
           sidra check
           sidra verify
-          for m in web.path web.proto web.core web.layer web.request_id web.test web.worker web.server; do
+          for m in web.path web.proto web.core web.layer web.request_id web.test web.worker web.server web.quic; do
             sidra doc "$m" >/dev/null
           done
           sidra test
