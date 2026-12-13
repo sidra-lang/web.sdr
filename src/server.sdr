@@ -3,31 +3,30 @@
 /// Highlights:
 /// - Plain HTTP uses `net.stream.ByteStream` directly (zero OpenSSL calls; works with `TcpStream`
 ///   or any custom `ByteStream`, including `net.tls.TlsStream`).
-/// - Elastic per-connection dispatch onto Sidra's runtime-managed `std.task.spawn` pool, strictly
-///   bounded by `maxConns` admission control (zero head-of-line queueing behind SSE/WebSocket/keep-alive
-///   connections and zero idle pre-spawned worker threads).
+/// - M:N stackful Fiber (`std.conc.fiberSpawn`) per accepted connection and accept loop, strictly
+///   bounded by `maxConns` admission control: HTTP Keep-Alive, SSE long-lived streams, and WebSocket
+///   connections suspend on Sidra's uncolored Netpoller without consuming OS worker threads.
 /// - Raw byte-level header validation (rejecting NUL/control bytes before String conversion),
 ///   binary-safe body storage with 64-bit overflow-checked accumulation, `Expect: 100-continue`,
 ///   strict chunk trailer validation, HTTP/1.0 close-delimited streaming, and unified outermost
 ///   response validation + `HEAD`/`204`/`205`/`304` body suppression.
 /// - Graceful shutdown with active connection registry (`stopServerGraceful` returns `ShutdownClean`
-///   or `ShutdownTimedOut` on deadline while proactively closing stalled sockets).
+///   or `ShutdownTimedOut` on deadline while proactively waking stalled sockets via `ShutdownBoth`).
 /// - Zero-copy `sys.fs.withMmap` static file serving with POSIX `realpath` symlink root containment,
 ///   single-mmap atomic length verification, strong `ETag` + `If-Range` + weak-list `If-None-Match`
 ///   `304` + `Range` `206` (ignoring unknown range units), and named `filepath` extraction.
 /// - RFC 6455 server-role WebSocket handshake & fragmented frame reassembly (reusing
 ///   `net.ws.wsAcceptKey` and `net.ws.wsSend*`).
 
-use std.actor.{Actor, actorSpawn, actorSend, actorStop}
 use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
-use std.list.{listLen, listRev}
-use std.str.{intToStr, i64ToStr, parseInt64, strEndsWith, strStartsWith}
-use std.sync.{
+use std.conc.{
     AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
     MVar, mvarNew, mvarTake, mvarPut,
     Chan, chanNew, chanSend, chanRecv, chanTryRecv, chanClose,
+    fiberSpawn,
 }
-use std.task.{spawn}
+use std.list.{listLen, listRev}
+use std.str.{intToStr, i64ToStr, parseInt64, strEndsWith, strStartsWith}
 use sys.ffi.{dlSymDefault, offset64, withStack, ptrToStrOpt}
 use sys.fs.{Mmap, fileExists, isDir, fileSize, fileMtimeMs, mmapLen, mmapByteAt, mmapSliceToString, withMmap}
 use sys.net.{
@@ -89,7 +88,7 @@ pub data ServerConfig {
 pub def serverConfig(host: String, port: Int): ServerConfig = ServerConfig {
     host: host,
     port: port,
-    maxConns: 64,
+    maxConns: 1024,
     ioWorkers: 16,
     keepAliveTimeoutMs: 15000,
     readTimeoutMs: 10000,
@@ -239,9 +238,8 @@ def waitForReaperUntil(reapDoneChan: Chan Bool, deadline: Int64): Void = {
 /// for active connections to drain. Safe & idempotent when called multiple times:
 /// subsequent calls return the cached final `ShutdownStatus` without racing on `doneChan`.
 ///
-/// The background accept Actor is always stopped by a single short-lived reaper task spawned
-/// only when `runAcceptLoop` exits (zero idle `std.task` pool thread while running), covering
-/// both `ShutdownClean` and `ShutdownTimedOut` without timing gaps.
+/// The background accept Fiber signals `reapDoneChan` right before exiting (zero dedicated
+/// OS threads), covering both `ShutdownClean` and `ShutdownTimedOut` without timing gaps.
 pub def stopServerGraceful(srv: RunningServer): ShutdownStatus = {
     let _ = mvarTake(srv.shutdownLock);
     let cached = mvarTake(srv.shutdownCached);
@@ -1510,7 +1508,9 @@ def writeResponse(
     versionMinor: Int,
     rawResp: Response,
     wantKeepAlive: Bool,
-): (ByteStream s, Send s) => (s, Method, Int, Response, Bool) -> Result Bool String = {
+    isCancelled: () -> Bool,
+    setReadTimeout: (Int) -> Void,
+): (ByteStream s, Send s) => (s, Method, Int, Response, Bool, () -> Bool, (Int) -> Void) -> Result Bool String = {
     if (!validateOutgoingHeaders(rawResp.headers)) {
         writeInternalError500(stream, reqMethod, "invalid outgoing response header")
     } else {
@@ -1520,6 +1520,8 @@ def writeResponse(
                 if (resp.status != 101) {
                     writeInternalError500(stream, reqMethod, "BodyUpgrade requires 101 Switching Protocols")
                 } else {
+                    // Long-lived upgraded WebSocket connections must not inherit the HTTP request readTimeoutMs.
+                    setReadTimeout(0);
                     let _ = runWsUpgrade(stream, resp, acceptKey, protocol, onUpgrade)?;
                     Ok(false)
                 }
@@ -1535,27 +1537,33 @@ def writeResponse(
                     let _ = streamWrite(stream, formatResponseHead(resp.status, h2))?;
                     let writeErr: Cell (Option String) = cell None;
                     let done = cell false;
-                    while (!@done && match @writeErr { None -> true, Some(_) -> false }) {
+                    while (!@done && !isCancelled() && match @writeErr { None -> true, Some(_) -> false }) {
                         match nextChunk() {
                             None -> done <- true,
-                            Some(chunk) -> {
-                                let n = strLen(chunk);
-                                if (n > 0) {
-                                    let frame = intToHexLower(n) + "\r\n" + chunk + "\r\n";
-                                    match streamWrite(stream, frame) {
-                                        Ok(_) -> (),
-                                        Err(e) -> writeErr <- Some(e),
-                                    }
-                                } else ()
-                            },
+                            Some(chunk) ->
+                                if (isCancelled()) {
+                                    done <- true
+                                } else {
+                                    let n = strLen(chunk);
+                                    if (n > 0) {
+                                        let frame = intToHexLower(n) + "\r\n" + chunk + "\r\n";
+                                        match streamWrite(stream, frame) {
+                                            Ok(_) -> (),
+                                            Err(e) -> writeErr <- Some(e),
+                                        }
+                                    } else ()
+                                },
                         }
                     };
                     match @writeErr {
                         Some(e) -> Err(e),
-                        None -> {
-                            let _ = streamWrite(stream, "0\r\n\r\n")?;
-                            Ok(wantKeepAlive)
-                        },
+                        None ->
+                            if (isCancelled()) {
+                                Ok(false)
+                            } else {
+                                let _ = streamWrite(stream, "0\r\n\r\n")?;
+                                Ok(wantKeepAlive)
+                            },
                     }
                 } else {
                     // RFC 9112 §6.1: HTTP/1.0 MUST NOT receive Transfer-Encoding: chunked; use close-delimited stream.
@@ -1563,11 +1571,13 @@ def writeResponse(
                     let _ = streamWrite(stream, formatResponseHead(resp.status, h1))?;
                     let writeErr: Cell (Option String) = cell None;
                     let done = cell false;
-                    while (!@done && match @writeErr { None -> true, Some(_) -> false }) {
+                    while (!@done && !isCancelled() && match @writeErr { None -> true, Some(_) -> false }) {
                         match nextChunk() {
                             None -> done <- true,
                             Some(chunk) ->
-                                if (strLen(chunk) > 0) {
+                                if (isCancelled()) {
+                                    done <- true
+                                } else if (strLen(chunk) > 0) {
                                     match streamWrite(stream, chunk) {
                                         Ok(_) -> (),
                                         Err(e) -> writeErr <- Some(e),
@@ -1772,7 +1782,7 @@ def serveStreamLoop(
             HeadError(pe) -> {
                 if (!isCancelled()) {
                     let earlyMethod = if (bufReaderStartsWithHead(reader)) Head else Get;
-                    let _ = writeResponse(stream, earlyMethod, 1, protoErrorResponse(pe), false);
+                    let _ = writeResponse(stream, earlyMethod, 1, protoErrorResponse(pe), false, isCancelled, setReadTimeout);
                     ()
                 } else ();
                 alive <- false
@@ -1783,7 +1793,7 @@ def serveStreamLoop(
                     Err(pe) -> {
                         if (!isCancelled()) {
                             let earlyMethod = detectMethodFromRawHead(headBlock);
-                            let _ = writeResponse(stream, earlyMethod, 1, protoErrorResponse(pe), false);
+                            let _ = writeResponse(stream, earlyMethod, 1, protoErrorResponse(pe), false, isCancelled, setReadTimeout);
                             ()
                         } else ();
                         alive <- false
@@ -1804,6 +1814,8 @@ def serveStreamLoop(
                                     reqLine.versionMinor,
                                     responseText(413, "body exceeds maximum buffer limit"),
                                     false,
+                                    isCancelled,
+                                    setReadTimeout,
                                 );
                                 ()
                             } else ();
@@ -1816,6 +1828,8 @@ def serveStreamLoop(
                                     reqLine.versionMinor,
                                     responseText(417, "Expectation Failed"),
                                     false,
+                                    isCancelled,
+                                    setReadTimeout,
                                 );
                                 ()
                             } else ();
@@ -1862,6 +1876,8 @@ def serveStreamLoop(
                                                 reqLine.versionMinor,
                                                 protoErrorResponse(pe),
                                                 false,
+                                                isCancelled,
+                                                setReadTimeout,
                                             );
                                             ()
                                         } else ();
@@ -1904,7 +1920,7 @@ def serveStreamLoop(
                                                 isStopping(),
                                                 isLastReq,
                                             );
-                                            match writeResponse(stream, method, reqLine.versionMinor, resp, keepAlive) {
+                                            match writeResponse(stream, method, reqLine.versionMinor, resp, keepAlive, isCancelled, setReadTimeout) {
                                                 Ok(stillAlive) -> {
                                                     reqCount <- @reqCount + 1;
                                                     alive <- stillAlive
@@ -1977,7 +1993,7 @@ def handleTcpConnection(
 }
 
 // ============================================================================
-// 7. Elastic Bounded Connection Dispatch (`std.task.spawn`) & TCP Server Entrypoints
+// 7. M:N Fiber Bounded Connection Dispatch (`std.conc.fiberSpawn`) & TCP Server Entrypoints
 // ============================================================================
 
 def runAcceptLoop(
@@ -1996,7 +2012,11 @@ def runAcceptLoop(
 
     while (atomicLoad(stoppedFlag) == 0) {
         match tcpAccept(listener) {
-            Err(_) -> (),
+            Err(_) ->
+                if (atomicLoad(stoppedFlag) == 0) {
+                    // Brief backoff avoids busy-spin on transient EMFILE/ENFILE
+                    sleepMs(5)
+                } else (),
             Ok(stream) ->
                 if (atomicLoad(stoppedFlag) != 0) {
                     tcpClose(stream)
@@ -2011,6 +2031,8 @@ def runAcceptLoop(
                             1,
                             responseText(503, "server busy: maxConns exceeded"),
                             false,
+                            () -> atomicLoad(stoppedFlag) != 0,
+                            _ -> (),
                         );
                         let _ = tcpShutdown(stream, ShutdownWrite);
                         tcpClose(stream)
@@ -2019,7 +2041,7 @@ def runAcceptLoop(
                         let ac = ActiveConn { id: cid, stream: stream, cancelled: atomicNew(0) };
                         // Register BEFORE spawning so every accepted connection is visible to shutdown cancellation
                         registerActiveConn(activeReg, ac);
-                        let _ = spawn(() -> {
+                        let _ = fiberSpawn(() -> {
                             handleTcpConnection(ac, activeReg, dispatch, cfg, stoppedFlag);
                             let _ = atomicAdd(activeConns, -1);
                             ()
@@ -2057,7 +2079,7 @@ def runAcceptLoop(
     } else {
         let rem = atomicLoad(activeConns);
         let status = ShutdownTimedOut { remainingConns: if (rem > 0) rem else 1 };
-        // Report ShutdownTimedOut immediately right on deadline, then wait for cancelled tasks to unwind.
+        // Report ShutdownTimedOut immediately right on deadline, then wait for cancelled Fibers to unwind.
         match doneChanOpt {
             Some(ch) -> {
                 let _ = chanSend(ch, status);
@@ -2072,8 +2094,9 @@ def runAcceptLoop(
     }
 }
 
-/// Bind `cfg.host:cfg.port` and run the server in a dedicated background accept Actor thread,
-/// returning a `RunningServer` with the actual bound port and `ShutdownHandle`.
+/// Bind `cfg.host:cfg.port` and run the server accept loop in a lightweight background M:N Fiber,
+/// dispatching every accepted connection to its own M:N Fiber (`std.conc.fiberSpawn`).
+/// Returns a `RunningServer` with the actual bound port and `ShutdownHandle`.
 pub def (Service svc Request Response, Send svc) => startServer(
     cfg: ServerConfig,
     svc: svc,
@@ -2096,8 +2119,7 @@ pub def (Service svc Request Response, Send svc) => startServer(
     let reapDoneChan: Chan Bool = chanNew(1);
     let shutdownLock: MVar Void = mvarNew(());
     let shutdownCached: MVar (Option ShutdownStatus) = mvarNew(None);
-    let acceptActor: Actor Void = actorSpawn(() -> ());
-    actorSend(acceptActor, _ -> {
+    let _ = fiberSpawn(() -> {
         let _ = runAcceptLoop(
             listener,
             req -> call(svc, req),
@@ -2109,12 +2131,7 @@ pub def (Service svc Request Response, Send svc) => startServer(
             shutdownDeadlineMs,
             Some(doneChan),
         );
-        // Spawn a single short-lived reaper ONLY on exit (zero idle std.task thread while running).
-        let _ = spawn(() -> {
-            actorStop(acceptActor);
-            let _ = chanSend(reapDoneChan, true);
-            ()
-        });
+        let _ = chanSend(reapDoneChan, true);
         ()
     });
     Ok(RunningServer {
