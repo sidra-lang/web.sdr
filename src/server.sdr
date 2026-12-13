@@ -23,7 +23,7 @@ use std.conc.{
     AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
     MVar, mvarNew, mvarTake, mvarPut,
     Chan, chanNew, chanSend, chanRecv, chanTryRecv, chanClose,
-    fiberSpawn,
+    fiberSpawn, fiberYield,
 }
 use std.list.{listLen, listRev}
 use std.str.{intToStr, i64ToStr, parseInt64, strEndsWith, strStartsWith}
@@ -1502,6 +1502,57 @@ def writeInternalError500(
 /// - Emits `Content-Length: 0` for `205 Reset Content` (RFC 9112 §6.3) so keep-alive never hangs
 /// - Enforces single consistent framing (no conflicting Content-Length + Transfer-Encoding)
 /// - Uses close-delimited streaming (not chunked) for HTTP/1.0 clients
+def (ByteStream s) => streamBodyChunks(
+    stream: s,
+    nextChunk: () -> Option String,
+    chunked: Bool,
+    isCancelled: () -> Bool,
+): Result Void String = {
+    let writeErr: Cell (Option String) = cell None;
+    let done = cell false;
+    let batchFrames = cell 0;
+    let batchBytes = cell 0;
+    while (!@done && !isCancelled() && match @writeErr { None -> true, Some(_) -> false }) {
+        match nextChunk() {
+            None -> done <- true,
+            Some(chunk) ->
+                if (isCancelled()) {
+                    done <- true
+                } else {
+                    let n = strLen(chunk);
+                    if (n > 0) {
+                        let payload = if (chunked) intToHexLower(n) + "\r\n" + chunk + "\r\n" else chunk;
+                        match streamWrite(stream, payload) {
+                            Ok(_) -> {
+                                let nf = @batchFrames + 1;
+                                let nb = @batchBytes + n;
+                                if (nf >= 8 || nb >= 65536) {
+                                    batchFrames <- 0;
+                                    batchBytes <- 0;
+                                    fiberYield()
+                                } else {
+                                    batchFrames <- nf;
+                                    batchBytes <- nb
+                                }
+                            },
+                            Err(e) -> writeErr <- Some(e),
+                        }
+                    } else {
+                        // Yield immediately on empty chunk polls so runnable producer/peer Fibers
+                        // make fair progress even under SIDRA_FIBER_THREADS=1.
+                        batchFrames <- 0;
+                        batchBytes <- 0;
+                        fiberYield()
+                    }
+                },
+        }
+    };
+    match @writeErr {
+        Some(e) -> Err(e),
+        None -> Ok(()),
+    }
+}
+
 def writeResponse(
     stream,
     reqMethod: Method,
@@ -1535,29 +1586,9 @@ def writeResponse(
                     let h1 = headersSet(h0, "transfer-encoding", "chunked");
                     let h2 = headersSet(h1, "connection", if (wantKeepAlive) "keep-alive" else "close");
                     let _ = streamWrite(stream, formatResponseHead(resp.status, h2))?;
-                    let writeErr: Cell (Option String) = cell None;
-                    let done = cell false;
-                    while (!@done && !isCancelled() && match @writeErr { None -> true, Some(_) -> false }) {
-                        match nextChunk() {
-                            None -> done <- true,
-                            Some(chunk) ->
-                                if (isCancelled()) {
-                                    done <- true
-                                } else {
-                                    let n = strLen(chunk);
-                                    if (n > 0) {
-                                        let frame = intToHexLower(n) + "\r\n" + chunk + "\r\n";
-                                        match streamWrite(stream, frame) {
-                                            Ok(_) -> (),
-                                            Err(e) -> writeErr <- Some(e),
-                                        }
-                                    } else ()
-                                },
-                        }
-                    };
-                    match @writeErr {
-                        Some(e) -> Err(e),
-                        None ->
+                    match streamBodyChunks(stream, nextChunk, true, isCancelled) {
+                        Err(e) -> Err(e),
+                        Ok(()) ->
                             if (isCancelled()) {
                                 Ok(false)
                             } else {
@@ -1569,25 +1600,9 @@ def writeResponse(
                     // RFC 9112 §6.1: HTTP/1.0 MUST NOT receive Transfer-Encoding: chunked; use close-delimited stream.
                     let h1 = headersSet(h0, "connection", "close");
                     let _ = streamWrite(stream, formatResponseHead(resp.status, h1))?;
-                    let writeErr: Cell (Option String) = cell None;
-                    let done = cell false;
-                    while (!@done && !isCancelled() && match @writeErr { None -> true, Some(_) -> false }) {
-                        match nextChunk() {
-                            None -> done <- true,
-                            Some(chunk) ->
-                                if (isCancelled()) {
-                                    done <- true
-                                } else if (strLen(chunk) > 0) {
-                                    match streamWrite(stream, chunk) {
-                                        Ok(_) -> (),
-                                        Err(e) -> writeErr <- Some(e),
-                                    }
-                                } else (),
-                        }
-                    };
-                    match @writeErr {
-                        Some(e) -> Err(e),
-                        None -> Ok(false),
+                    match streamBodyChunks(stream, nextChunk, false, isCancelled) {
+                        Err(e) -> Err(e),
+                        Ok(()) -> Ok(false),
                     }
                 }
             },
@@ -2009,11 +2024,13 @@ def runAcceptLoop(
 ): ShutdownStatus = {
     let maxC = if (cfg.maxConns > 0) cfg.maxConns else 1;
     let nextConnId = atomicNew(1);
+    let acceptBurst = cell 0;
 
     while (atomicLoad(stoppedFlag) == 0) {
         match tcpAccept(listener) {
             Err(_) ->
                 if (atomicLoad(stoppedFlag) == 0) {
+                    acceptBurst <- 0;
                     // Brief backoff avoids busy-spin on transient EMFILE/ENFILE
                     sleepMs(5)
                 } else (),
@@ -2047,6 +2064,13 @@ def runAcceptLoop(
                             ()
                         });
                         ()
+                    };
+                    let b = @acceptBurst + 1;
+                    if (b >= 16) {
+                        acceptBurst <- 0;
+                        fiberYield()
+                    } else {
+                        acceptBurst <- b
                     }
                 },
         }
@@ -2062,12 +2086,14 @@ def runAcceptLoop(
     while (atomicLoad(activeConns) > 0 && monotonicMs() < deadline) {
         sleepMs(2)
     };
-    if (atomicLoad(activeConns) > 0) {
+    let forcedRem = atomicLoad(activeConns);
+    let forcedCancel = forcedRem > 0;
+    if (forcedCancel) {
         // Request cancellation & wake blocked I/O (ShutdownBoth only — NEVER concurrent tcpClose!)
         cancelAllActiveConns(activeReg)
     } else ();
 
-    if (atomicLoad(activeConns) == 0) {
+    if (!forcedCancel) {
         match doneChanOpt {
             Some(ch) -> {
                 let _ = chanSend(ch, ShutdownClean);
@@ -2077,8 +2103,7 @@ def runAcceptLoop(
         };
         ShutdownClean
     } else {
-        let rem = atomicLoad(activeConns);
-        let status = ShutdownTimedOut { remainingConns: if (rem > 0) rem else 1 };
+        let status = ShutdownTimedOut { remainingConns: forcedRem };
         // Report ShutdownTimedOut immediately right on deadline, then wait for cancelled Fibers to unwind.
         match doneChanOpt {
             Some(ch) -> {

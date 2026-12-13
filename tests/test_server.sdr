@@ -2080,6 +2080,194 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
     wsClose(stuckWs)
 }
 
+def testFiberBodyStreamFairnessAndSseCancel(): Void = {
+    let prodDoneV11 = atomicNew(0);
+    let prodFramesV11 = atomicNew(0);
+    let prodDoneV10 = atomicNew(0);
+    let prodFramesV10 = atomicNew(0);
+    let emptyProdDone = atomicNew(0);
+    let emptyPolls = atomicNew(0);
+    let sseOpenCount = atomicNew(0);
+    let sseRelease = atomicNew(0);
+
+    let r0 = match buildRouter(
+        (),
+        [
+            get("/fast", (_: RequestParts) -> responseText(200, "fast-ok")),
+            get(
+                "/sse-spin-11",
+                (_: RequestParts) -> {
+                    let _ = fiberSpawn(() -> {
+                        atomicStore(prodDoneV11, 1);
+                        ()
+                    });
+                    let emittedFinal = cell false;
+                    sseStream(() ->
+                        if (@emittedFinal) {
+                            None
+                        } else if (atomicLoad(prodDoneV11) != 0) {
+                            emittedFinal <- true;
+                            Some("data: producer-ran-11\n\n")
+                        } else {
+                            let c = atomicAdd(prodFramesV11, 1) + 1;
+                            if (c >= 512) {
+                                emittedFinal <- true;
+                                Some("data: starved-cap-512\n\n")
+                            } else {
+                                Some(": keepalive\n\n")
+                            }
+                        }
+                    )
+                },
+            ),
+            get(
+                "/sse-spin-10",
+                (_: RequestParts) -> {
+                    let _ = fiberSpawn(() -> {
+                        atomicStore(prodDoneV10, 1);
+                        ()
+                    });
+                    let emittedFinal = cell false;
+                    sseStream(() ->
+                        if (@emittedFinal) {
+                            None
+                        } else if (atomicLoad(prodDoneV10) != 0) {
+                            emittedFinal <- true;
+                            Some("data: producer-ran-10\n\n")
+                        } else {
+                            let c = atomicAdd(prodFramesV10, 1) + 1;
+                            if (c >= 512) {
+                                emittedFinal <- true;
+                                Some("data: starved-cap-512\n\n")
+                            } else {
+                                Some(": keepalive\n\n")
+                            }
+                        }
+                    )
+                },
+            ),
+            get(
+                "/sse-empty",
+                (_: RequestParts) -> {
+                    let _ = fiberSpawn(() -> {
+                        atomicStore(emptyProdDone, 1);
+                        ()
+                    });
+                    let emittedFinal = cell false;
+                    sseStream(() ->
+                        if (@emittedFinal) {
+                            None
+                        } else if (atomicLoad(emptyProdDone) != 0) {
+                            emittedFinal <- true;
+                            Some("data: empty-yield-ok\n\n")
+                        } else {
+                            let c = atomicAdd(emptyPolls, 1) + 1;
+                            if (c >= 256) {
+                                emittedFinal <- true;
+                                Some("data: empty-starved\n\n")
+                            } else {
+                                Some("")
+                            }
+                        }
+                    )
+                },
+            ),
+            get(
+                "/sse-stuck",
+                (_: RequestParts) -> {
+                    let sentHead = cell false;
+                    sseStream(() ->
+                        if (!@sentHead) {
+                            sentHead <- true;
+                            let _ = atomicAdd(sseOpenCount, 1);
+                            Some("event: open\ndata: waiting\n\n")
+                        } else if (atomicLoad(sseRelease) != 0) {
+                            None
+                        } else {
+                            Some("")
+                        }
+                    )
+                },
+            ),
+        ],
+    ) {
+        Ok(r) -> r,
+        Err(e) -> panic("buildRouter W1 failed: " + e),
+    };
+
+    let cfg0 = serverConfig("127.0.0.1", 0);
+    let cfg = ServerConfig {
+        host: cfg0.host,
+        port: 0,
+        maxConns: 16,
+        ioWorkers: 1,
+        keepAliveTimeoutMs: 5000,
+        readTimeoutMs: 5000,
+        writeTimeoutMs: 5000,
+        maxHeaderBytes: cfg0.maxHeaderBytes,
+        maxHeaderCount: cfg0.maxHeaderCount,
+        maxBodyBytes: 4096i64,
+        maxRequestsPerConn: 10,
+        shutdownGraceMs: 40,
+    };
+    let srv = match startServer(cfg, r0) {
+        Ok(s) -> s,
+        Err(e) -> panic("startServer W1 failed: " + e),
+    };
+    let port = runningServerPort(srv);
+
+    let rawRequest = (p: Int, req: String) -> immToStr(sendRawBytesOnce(p, stringToImmBytes(req)));
+
+    // 1. W1a (HTTP/1.1 chunked): continuous non-empty BodyStream yields to runnable producer Fiber well before cap 512
+    let resp11 = rawRequest(port, "GET /sse-spin-11 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assertTrue("w1_v11_producer_ran", atomicLoad(prodDoneV11) == 1 && strContains(resp11, "data: producer-ran-11"));
+    assertTrue("w1_v11_no_starvation_cap", atomicLoad(prodFramesV11) < 64);
+
+    // 2. W1a (HTTP/1.0 close-delimited): shared BodyStream fairness on HTTP/1.0 path
+    let resp10 = rawRequest(port, "GET /sse-spin-10 HTTP/1.0\r\nHost: localhost\r\n\r\n");
+    assertTrue("w1_v10_producer_ran", atomicLoad(prodDoneV10) == 1 && strContains(resp10, "data: producer-ran-10"));
+    assertTrue("w1_v10_no_starvation_cap", atomicLoad(prodFramesV10) < 64);
+
+    // 3. W1b: empty-chunk Some("") BodyStream yields immediately to runnable producer Fiber
+    let respEmpty = rawRequest(port, "GET /sse-empty HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assertTrue("w1_empty_producer_ran", atomicLoad(emptyProdDone) == 1 && strContains(respEmpty, "data: empty-yield-ok"));
+    assertTrue("w1_empty_low_poll_count", atomicLoad(emptyPolls) < 32);
+
+    // 4. W1c: live SSE spinning Some("") allows sibling /fast request AND obeys bounded graceful shutdown cancellation
+    let sseSock = match tcpConnect("127.0.0.1", port) {
+        Ok(s) -> s,
+        Err(e) -> panic("sseSock connect failed: " + e),
+    };
+    let _ = tcpWrite(sseSock, "GET /sse-stuck HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let waitOpen0 = monotonicMs();
+    while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500i64) {
+        sleepMs(5)
+    };
+    assertTrue("w1_sse_stuck_opened", atomicLoad(sseOpenCount) == 1);
+
+    let fastWhileSse = rawRequest(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assertTrue("w1_sibling_fast_progress_during_sse", strContains(fastWhileSse, "fast-ok"));
+
+    let tShut0 = monotonicMs();
+    let shutRes = stopServerGraceful(srv);
+    let shutDt = monotonicMs() - tShut0;
+    assertTrue(
+        "w1_sse_cancel_timedout",
+        match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
+    );
+    assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250i64);
+    let reapWait0 = monotonicMs();
+    let reaped = cell false;
+    while (!@reaped && monotonicMs() - reapWait0 < 1500i64) {
+        match chanTryRecv(srv.reapDoneChan) {
+            Some(_) -> reaped <- true,
+            None -> sleepMs(5),
+        }
+    };
+    assertTrue("w1_sse_cancel_reaped_cleanly", @reaped);
+    tcpClose(sseSock)
+}
+
 pub def main(): Void = {
     testStaticSha256Vectors();
     testStaticGzSidecar();
@@ -2087,5 +2275,6 @@ pub def main(): Void = {
     testMaxReqAndBoundedShutdown();
     testElasticConnsNoSseStarvation();
     testFiberHighConcurrencyAndCancellation();
+    testFiberBodyStreamFairnessAndSseCancel();
     printLn("PASS [test_server]")
 }
