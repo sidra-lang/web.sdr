@@ -14,8 +14,12 @@
 use std.buf.{bufNew, bufPushByte, bufToString}
 use std.bytes.{bytesNew, bytesPushByte}
 use std.str.{intToStr, strContains}
-use std.sync.{AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd, chanTryRecv}
-use std.task.{spawn}
+use std.conc.{
+    AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
+    chanTryRecv,
+    Fiber, fiberSpawn, fiberAwait, fiberWaitAll,
+    spawn,
+}
 use sys.fs.{mkdirAll, writeFile, writeFileBytes, removeDirAll, removeFile}
 use sys.net.{TcpStream, tcpConnect, tcpWrite, tcpWritePtr, tcpReadPtr, tcpSetReadTimeout, tcpClose}
 use sys.proc.{command, run}
@@ -1760,11 +1764,517 @@ def testElasticConnsNoSseStarvation(): Void = {
     assertTrue("elastic_shutdown_clean", match shut { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false })
 }
 
+/// M:N Fiber high-concurrency stress & regression test:
+/// Holds 24 Keep-Alive + 24 SSE + 24 WebSocket connections (72 concurrent long-lived Fibers)
+/// simultaneously while serving 24 burst HTTP requests (96 simultaneous connections / 192 Fibers,
+/// staying within default macOS `ulimit -n 256`), verifying:
+/// - Zero starvation / zero deadlock even under `SIDRA_FIBER_THREADS=1` or `2`
+/// - Upgraded WebSocket connections survive idle periods longer than HTTP `readTimeoutMs`
+/// - Clean graceful shutdown (`ShutdownClean`) and bounded cancellation of active WS/SSE Fibers
+def testFiberHighConcurrencyAndCancellation(): Void = {
+    let releaseSse = atomicNew(0);
+    let activeSse = atomicNew(0);
+    let activeWs = atomicNew(0);
+    let r0 = match buildRouter((), [
+        get("/fast", () -> "fiber-fast-ok"),
+        get("/sse", () -> {
+            let stage = cell 0;
+            let _ = atomicAdd(activeSse, 1);
+            sseStream(() -> {
+                if (@stage == 0) {
+                    stage <- 1;
+                    Some(sseEvent("init", "ready"))
+                } else if (@stage == 1) {
+                    while (atomicLoad(releaseSse) == 0) {
+                        sleepMs(10)
+                    };
+                    stage <- 2;
+                    Some(sseEvent("done", "bye"))
+                } else {
+                    None
+                }
+            })
+        }),
+        get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
+            let _ = atomicAdd(activeWs, 1);
+            let running = cell true;
+            while (@running) {
+                match conn.recv() {
+                    Ok(WsFrameText { text, rawBytes: _ }) -> {
+                        let _ = conn.sendText("echo:" + text);
+                        ()
+                    },
+                    Ok(WsFrameClose { code, reason, reasonBytes: _ }) -> {
+                        let _ = conn.sendClose(code, reason);
+                        running <- false
+                    },
+                    _ -> running <- false,
+                }
+            }
+        })),
+    ]) {
+        Ok(r) -> r,
+        Err(e) -> panic(e),
+    };
+    let cfg0 = serverConfig("127.0.0.1", 0);
+    let cfg = ServerConfig {
+        host: cfg0.host,
+        port: 0,
+        maxConns: 256,
+        ioWorkers: 2,
+        keepAliveTimeoutMs: 5000,
+        readTimeoutMs: 250, // intentionally short: WebSockets must NOT time out after 250ms idle!
+        writeTimeoutMs: 5000,
+        maxHeaderBytes: cfg0.maxHeaderBytes,
+        maxHeaderCount: cfg0.maxHeaderCount,
+        maxBodyBytes: 4096i64,
+        maxRequestsPerConn: 20,
+        shutdownGraceMs: 2000,
+    };
+    let srv = match startServer(cfg, r0) {
+        Ok(s) -> s,
+        Err(e) -> panic("startServer fiber stress failed: " + e),
+    };
+    let port = runningServerPort(srv);
+
+    // 1. Open 24 concurrent SSE streams
+    let sseCount = 24;
+    let sseOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
+    let si = cell 0;
+    while (@si < sseCount) {
+        let f = fiberSpawn(() -> {
+            let s = match tcpConnect("127.0.0.1", port) {
+                Ok(c) -> c,
+                Err(e) -> panic("fiber sse connect failed: " + e),
+            };
+            let _ = tcpSetReadTimeout(s, 5000);
+            let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            s
+        });
+        sseOpeners <- Cons(f, @sseOpeners);
+        si <- @si + 1
+    };
+    let sseConns = fiberWaitAll(@sseOpeners);
+    let sseWait0 = monotonicMs();
+    while (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000i64) {
+        sleepMs(5)
+    };
+    assertTrue("fiber_24_sse_active", atomicLoad(activeSse) == sseCount);
+
+    // 2. Open 24 concurrent Keep-Alive connections and issue request #1 on each
+    let kaCount = 24;
+    let kaOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
+    let ki = cell 0;
+    while (@ki < kaCount) {
+        let f = fiberSpawn(() -> {
+            let k = match tcpConnect("127.0.0.1", port) {
+                Ok(c) -> c,
+                Err(e) -> panic("fiber ka connect failed: " + e),
+            };
+            let _ = tcpSetReadTimeout(k, 5000);
+            let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+            let r1 = readOneHttpResponse(k);
+            assertTrue("fiber_ka_req1_ok", strContains(r1, "fiber-fast-ok"));
+            k
+        });
+        kaOpeners <- Cons(f, @kaOpeners);
+        ki <- @ki + 1
+    };
+    let kaConns = fiberWaitAll(@kaOpeners);
+
+    // 3. Open 24 concurrent WebSocket connections
+    let wsCount = 24;
+    let wsOpeners: Cell (List (Fiber (net.ws.WsConn TcpStream))) = cell Nil;
+    let wi = cell 0;
+    while (@wi < wsCount) {
+        let f = fiberSpawn(() -> match wsConnect("127.0.0.1", port, "/ws") {
+            Ok(c) -> c,
+            Err(e) -> panic("fiber wsConnect failed: " + e),
+        });
+        wsOpeners <- Cons(f, @wsOpeners);
+        wi <- @wi + 1
+    };
+    let wsConns = fiberWaitAll(@wsOpeners);
+    let wsWait0 = monotonicMs();
+    while (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000i64) {
+        sleepMs(5)
+    };
+    assertTrue("fiber_24_ws_active", atomicLoad(activeWs) == wsCount);
+
+    // 4. Sleep 320ms (> readTimeoutMs=250ms) while all 72 long-lived connections sit idle,
+    //    then verify 24 burst HTTP, Keep-Alive request #2, and all 24 WebSockets are still alive!
+    sleepMs(320);
+
+    let burstCount = 24;
+    let tBurst0 = monotonicMs();
+    let burstFibers: Cell (List (Fiber Bool)) = cell Nil;
+    let bi = cell 0;
+    while (@bi < burstCount) {
+        let f = fiberSpawn(() -> {
+            let resp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+            strContains(resp, "HTTP/1.1 200 OK") && strContains(resp, "fiber-fast-ok")
+        });
+        burstFibers <- Cons(f, @burstFibers);
+        bi <- @bi + 1
+    };
+    let burstOk = fiberWaitAll(@burstFibers);
+    let burstDt = monotonicMs() - tBurst0;
+    let bCur = cell burstOk;
+    while (match @bCur { Nil -> false, Cons(_, _) -> true }) {
+        match @bCur {
+            Nil -> (),
+            Cons(ok, rest) -> {
+                assertTrue("fiber_burst_ok", ok);
+                bCur <- rest
+            },
+        }
+    };
+    assertTrue("fiber_burst_no_starvation", burstDt < 3000i64);
+
+    // 5. Issue Keep-Alive request #2 on all 32 persistent connections concurrently, then close
+    let ka2Fibers: Cell (List (Fiber Bool)) = cell Nil;
+    let kCur = cell kaConns;
+    while (match @kCur { Nil -> false, Cons(_, _) -> true }) {
+        match @kCur {
+            Nil -> (),
+            Cons(k, rest) -> {
+                kCur <- rest;
+                let f = fiberSpawn(() -> {
+                    let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+                    let r2 = immToStr(readAllBytesFromStream(k));
+                    tcpClose(k);
+                    strContains(r2, "fiber-fast-ok")
+                });
+                ka2Fibers <- Cons(f, @ka2Fibers)
+            },
+        }
+    };
+    let ka2Res = fiberWaitAll(@ka2Fibers);
+    let k2Cur = cell ka2Res;
+    while (match @k2Cur { Nil -> false, Cons(_, _) -> true }) {
+        match @k2Cur {
+            Nil -> (),
+            Cons(ok, rest) -> {
+                assertTrue("fiber_ka_req2_ok", ok);
+                k2Cur <- rest
+            },
+        }
+    };
+
+    // 6. Verify all 32 WebSockets survived > readTimeoutMs idle and echo concurrently
+    let wsCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
+    let wCur = cell wsConns;
+    let wIdx = cell 0;
+    while (match @wCur { Nil -> false, Cons(_, _) -> true }) {
+        match @wCur {
+            Nil -> (),
+            Cons(ws, rest) -> {
+                let id = @wIdx;
+                wCur <- rest;
+                wIdx <- id + 1;
+                let f = fiberSpawn(() -> {
+                    let msg = "ws-fiber-" + intToStr(id);
+                    let ok = match wsSendTextMasked(ws, msg) {
+                        Err(_) -> false,
+                        Ok(_) -> match wsRecv(ws) {
+                            Ok(WsText(reply)) -> reply == "echo:" + msg,
+                            _ -> false,
+                        },
+                    };
+                    let _ = wsSendClose(ws, 1000, "done");
+                    wsClose(ws);
+                    ok
+                });
+                wsCheckFibers <- Cons(f, @wsCheckFibers)
+            },
+        }
+    };
+    let wsRes = fiberWaitAll(@wsCheckFibers);
+    let wrCur = cell wsRes;
+    while (match @wrCur { Nil -> false, Cons(_, _) -> true }) {
+        match @wrCur {
+            Nil -> (),
+            Cons(ok, rest) -> {
+                assertTrue("fiber_ws_echo_after_idle", ok);
+                wrCur <- rest
+            },
+        }
+    };
+
+    // 7. Release all 32 SSE streams, read final event, and verify ShutdownClean
+    atomicStore(releaseSse, 1);
+    let sseCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
+    let sCur = cell sseConns;
+    while (match @sCur { Nil -> false, Cons(_, _) -> true }) {
+        match @sCur {
+            Nil -> (),
+            Cons(s, rest) -> {
+                sCur <- rest;
+                let f = fiberSpawn(() -> {
+                    let body = immToStr(readAllBytesFromStream(s));
+                    tcpClose(s);
+                    strContains(body, "event: init") && strContains(body, "event: done")
+                });
+                sseCheckFibers <- Cons(f, @sseCheckFibers)
+            },
+        }
+    };
+    let sseRes = fiberWaitAll(@sseCheckFibers);
+    let srCur = cell sseRes;
+    while (match @srCur { Nil -> false, Cons(_, _) -> true }) {
+        match @srCur {
+            Nil -> (),
+            Cons(ok, rest) -> {
+                assertTrue("fiber_sse_complete", ok);
+                srCur <- rest
+            },
+        }
+    };
+    let shut1 = stopServerGraceful(srv);
+    assertTrue(
+        "fiber_96_conns_shutdown_clean",
+        match shut1 { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false },
+    );
+
+    // 8. Graceful shutdown cancellation wakes parked WebSocket & SSE Fibers cleanly
+    let cancelCfg = ServerConfig {
+        host: cfg0.host,
+        port: 0,
+        maxConns: 16,
+        ioWorkers: 2,
+        keepAliveTimeoutMs: 5000,
+        readTimeoutMs: 5000,
+        writeTimeoutMs: 5000,
+        maxHeaderBytes: cfg0.maxHeaderBytes,
+        maxHeaderCount: cfg0.maxHeaderCount,
+        maxBodyBytes: 4096i64,
+        maxRequestsPerConn: 10,
+        shutdownGraceMs: 40,
+    };
+    let srvCancel = match startServer(cancelCfg, r0) {
+        Ok(s) -> s,
+        Err(e) -> panic("startServer cancel test failed: " + e),
+    };
+    let cPort = runningServerPort(srvCancel);
+    let stuckWs = match wsConnect("127.0.0.1", cPort, "/ws") {
+        Ok(c) -> c,
+        Err(e) -> panic("stuckWs connect failed: " + e),
+    };
+    let tShut0 = monotonicMs();
+    let shutCancel = stopServerGraceful(srvCancel);
+    let shutDt = monotonicMs() - tShut0;
+    assertTrue(
+        "fiber_ws_cancel_timedout",
+        match shutCancel { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
+    );
+    assertTrue("fiber_ws_cancel_bounded_deadline", shutDt < 250i64);
+    let reapWait0 = monotonicMs();
+    let reaped = cell false;
+    while (!@reaped && monotonicMs() - reapWait0 < 1500i64) {
+        match chanTryRecv(srvCancel.reapDoneChan) {
+            Some(_) -> reaped <- true,
+            None -> sleepMs(5),
+        }
+    };
+    assertTrue("fiber_ws_cancel_reaped_cleanly", @reaped);
+    wsClose(stuckWs)
+}
+
+def testFiberBodyStreamFairnessAndSseCancel(): Void = {
+    let prodDoneV11 = atomicNew(0);
+    let prodFramesV11 = atomicNew(0);
+    let prodDoneV10 = atomicNew(0);
+    let prodFramesV10 = atomicNew(0);
+    let emptyProdDone = atomicNew(0);
+    let emptyPolls = atomicNew(0);
+    let sseOpenCount = atomicNew(0);
+    let sseRelease = atomicNew(0);
+
+    let r0 = match buildRouter(
+        (),
+        [
+            get("/fast", (_: RequestParts) -> responseText(200, "fast-ok")),
+            get(
+                "/sse-spin-11",
+                (_: RequestParts) -> {
+                    let _ = fiberSpawn(() -> {
+                        atomicStore(prodDoneV11, 1);
+                        ()
+                    });
+                    let emittedFinal = cell false;
+                    sseStream(() ->
+                        if (@emittedFinal) {
+                            None
+                        } else if (atomicLoad(prodDoneV11) != 0) {
+                            emittedFinal <- true;
+                            Some("data: producer-ran-11\n\n")
+                        } else {
+                            let c = atomicAdd(prodFramesV11, 1) + 1;
+                            if (c >= 512) {
+                                emittedFinal <- true;
+                                Some("data: starved-cap-512\n\n")
+                            } else {
+                                Some(": keepalive\n\n")
+                            }
+                        }
+                    )
+                },
+            ),
+            get(
+                "/sse-spin-10",
+                (_: RequestParts) -> {
+                    let _ = fiberSpawn(() -> {
+                        atomicStore(prodDoneV10, 1);
+                        ()
+                    });
+                    let emittedFinal = cell false;
+                    sseStream(() ->
+                        if (@emittedFinal) {
+                            None
+                        } else if (atomicLoad(prodDoneV10) != 0) {
+                            emittedFinal <- true;
+                            Some("data: producer-ran-10\n\n")
+                        } else {
+                            let c = atomicAdd(prodFramesV10, 1) + 1;
+                            if (c >= 512) {
+                                emittedFinal <- true;
+                                Some("data: starved-cap-512\n\n")
+                            } else {
+                                Some(": keepalive\n\n")
+                            }
+                        }
+                    )
+                },
+            ),
+            get(
+                "/sse-empty",
+                (_: RequestParts) -> {
+                    let _ = fiberSpawn(() -> {
+                        atomicStore(emptyProdDone, 1);
+                        ()
+                    });
+                    let emittedFinal = cell false;
+                    sseStream(() ->
+                        if (@emittedFinal) {
+                            None
+                        } else if (atomicLoad(emptyProdDone) != 0) {
+                            emittedFinal <- true;
+                            Some("data: empty-yield-ok\n\n")
+                        } else {
+                            let c = atomicAdd(emptyPolls, 1) + 1;
+                            if (c >= 256) {
+                                emittedFinal <- true;
+                                Some("data: empty-starved\n\n")
+                            } else {
+                                Some("")
+                            }
+                        }
+                    )
+                },
+            ),
+            get(
+                "/sse-stuck",
+                (_: RequestParts) -> {
+                    let sentHead = cell false;
+                    sseStream(() ->
+                        if (!@sentHead) {
+                            sentHead <- true;
+                            let _ = atomicAdd(sseOpenCount, 1);
+                            Some("event: open\ndata: waiting\n\n")
+                        } else if (atomicLoad(sseRelease) != 0) {
+                            None
+                        } else {
+                            Some("")
+                        }
+                    )
+                },
+            ),
+        ],
+    ) {
+        Ok(r) -> r,
+        Err(e) -> panic("buildRouter W1 failed: " + e),
+    };
+
+    let cfg0 = serverConfig("127.0.0.1", 0);
+    let cfg = ServerConfig {
+        host: cfg0.host,
+        port: 0,
+        maxConns: 16,
+        ioWorkers: 1,
+        keepAliveTimeoutMs: 5000,
+        readTimeoutMs: 5000,
+        writeTimeoutMs: 5000,
+        maxHeaderBytes: cfg0.maxHeaderBytes,
+        maxHeaderCount: cfg0.maxHeaderCount,
+        maxBodyBytes: 4096i64,
+        maxRequestsPerConn: 10,
+        shutdownGraceMs: 40,
+    };
+    let srv = match startServer(cfg, r0) {
+        Ok(s) -> s,
+        Err(e) -> panic("startServer W1 failed: " + e),
+    };
+    let port = runningServerPort(srv);
+
+    let rawRequest = (p: Int, req: String) -> immToStr(sendRawBytesOnce(p, stringToImmBytes(req)));
+
+    // 1. W1a (HTTP/1.1 chunked): continuous non-empty BodyStream yields to runnable producer Fiber well before cap 512
+    let resp11 = rawRequest(port, "GET /sse-spin-11 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assertTrue("w1_v11_producer_ran", atomicLoad(prodDoneV11) == 1 && strContains(resp11, "data: producer-ran-11"));
+    assertTrue("w1_v11_no_starvation_cap", atomicLoad(prodFramesV11) < 64);
+
+    // 2. W1a (HTTP/1.0 close-delimited): shared BodyStream fairness on HTTP/1.0 path
+    let resp10 = rawRequest(port, "GET /sse-spin-10 HTTP/1.0\r\nHost: localhost\r\n\r\n");
+    assertTrue("w1_v10_producer_ran", atomicLoad(prodDoneV10) == 1 && strContains(resp10, "data: producer-ran-10"));
+    assertTrue("w1_v10_no_starvation_cap", atomicLoad(prodFramesV10) < 64);
+
+    // 3. W1b: empty-chunk Some("") BodyStream yields immediately to runnable producer Fiber
+    let respEmpty = rawRequest(port, "GET /sse-empty HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assertTrue("w1_empty_producer_ran", atomicLoad(emptyProdDone) == 1 && strContains(respEmpty, "data: empty-yield-ok"));
+    assertTrue("w1_empty_low_poll_count", atomicLoad(emptyPolls) < 32);
+
+    // 4. W1c: live SSE spinning Some("") allows sibling /fast request AND obeys bounded graceful shutdown cancellation
+    let sseSock = match tcpConnect("127.0.0.1", port) {
+        Ok(s) -> s,
+        Err(e) -> panic("sseSock connect failed: " + e),
+    };
+    let _ = tcpWrite(sseSock, "GET /sse-stuck HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let waitOpen0 = monotonicMs();
+    while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500i64) {
+        sleepMs(5)
+    };
+    assertTrue("w1_sse_stuck_opened", atomicLoad(sseOpenCount) == 1);
+
+    let fastWhileSse = rawRequest(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    assertTrue("w1_sibling_fast_progress_during_sse", strContains(fastWhileSse, "fast-ok"));
+
+    let tShut0 = monotonicMs();
+    let shutRes = stopServerGraceful(srv);
+    let shutDt = monotonicMs() - tShut0;
+    assertTrue(
+        "w1_sse_cancel_timedout",
+        match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
+    );
+    assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250i64);
+    let reapWait0 = monotonicMs();
+    let reaped = cell false;
+    while (!@reaped && monotonicMs() - reapWait0 < 1500i64) {
+        match chanTryRecv(srv.reapDoneChan) {
+            Some(_) -> reaped <- true,
+            None -> sleepMs(5),
+        }
+    };
+    assertTrue("w1_sse_cancel_reaped_cleanly", @reaped);
+    tcpClose(sseSock)
+}
+
 pub def main(): Void = {
     testStaticSha256Vectors();
     testStaticGzSidecar();
     testFullServer();
     testMaxReqAndBoundedShutdown();
     testElasticConnsNoSseStarvation();
+    testFiberHighConcurrencyAndCancellation();
+    testFiberBodyStreamFairnessAndSseCancel();
     printLn("PASS [test_server]")
 }
