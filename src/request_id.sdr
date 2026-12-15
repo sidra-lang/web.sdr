@@ -5,9 +5,10 @@
 /// by the `wasm-gc` backend). Works out-of-the-box on `native` and `js` and holds only
 /// pure `Send`-safe state (no closure fields) so it composes inside `web.server`'s multi-threaded pool.
 
-use std.rand.{Rng, fromSeed, nextInt, nextI64}
-use std.sync.{MVar, mvarNew, mvarTake, mvarPut}
-use uuid.{v7, v7FromParts, toString as uuidToString}
+use std.rand.{Rng, fromEntropy, fromSeed, nextInt, nextI64}
+use std.conc.{MVar, mvarNew, mvarTake, mvarPut}
+use sys.time.{nowMs}
+use uuid.{supportsDefaultEntropy, v7FromParts, toString as uuidToString}
 use web.core.{Layer, Request}
 use web.layer.{applyRequestIdHeader}
 
@@ -43,7 +44,11 @@ pub data UuidV7RequestIdLayer {
 /// identifiers via `uuid.sdr`.
 pub def uuidV7RequestIdLayer(): UuidV7RequestIdLayer = UuidV7Live {
     headerName: "x-request-id",
-    fallbackMu: mvarNew((intToI64(0), 0, fromSeed(0x5745425F5637i64))),
+    fallbackMu: mvarNew((
+        intToI64(0),
+        0,
+        if (supportsDefaultEntropy()) fromEntropy() else fromSeed(0x5745425F5637i64),
+    )),
 }
 
 /// Construct a deterministic, `Send`-safe RFC 9562 UUID v7 `UuidV7RequestIdLayer` from an
@@ -56,14 +61,14 @@ pub def uuidV7RequestIdLayerDeterministic(seed: Int64, fixedTsMs: Int64): UuidV7
         mu: mvarNew((intToI64(0), 0, fromSeed(seed))),
     }
 
-pub instance Layer UuidV7RequestIdLayer s {
+instance Layer UuidV7RequestIdLayer s {
     def applyLayer(cfg: UuidV7RequestIdLayer, next) = (req: Request, st) -> match cfg {
         UuidV7Live { headerName, fallbackMu } -> applyRequestIdHeader(
             headerName,
             req,
-            () -> match v7() {
-                Ok(u) -> uuidToString(u),
-                Err(_) -> nextMonotonicV7(fallbackMu, 1735689600000i64),
+            () -> {
+                let tsMs = if (supportsDefaultEntropy()) nowMs() else 1735689600000i64;
+                nextMonotonicV7(fallbackMu, tsMs)
             },
             next,
             st,
