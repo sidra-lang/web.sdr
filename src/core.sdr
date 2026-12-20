@@ -29,7 +29,7 @@ use web.proto.{asciiLower, trimOws}
 // ============================================================================
 
 /// HTTP request method.
-pub data Method : Eq {
+pub data Method {
     Get,
     Post,
     Put,
@@ -38,7 +38,7 @@ pub data Method : Eq {
     Head,
     Options,
     Other(String),
-}
+} : Eq
 
 /// Format a `Method` as its uppercase wire-protocol token.
 pub def methodToString(m: Method): String = match m {
@@ -414,7 +414,7 @@ def immBytesEq(a: ImmArray Int, b: ImmArray Int): Bool = {
     }
 }
 
-pub instance Eq WsFrame {
+instance Eq WsFrame {
     def (==)(a, b) = match (a, b) {
         (WsFrameText { text: _, rawBytes: x }, WsFrameText { text: _, rawBytes: y }) -> immBytesEq(x, y),
         (WsFrameBinary(x), WsFrameBinary(y)) -> immBytesEq(x, y),
@@ -645,7 +645,7 @@ pub def reasonPhrase(status: Int): String =
     else "OK"
 
 /// Unified structured HTTP API error type.
-pub data ApiError : Eq {
+pub data ApiError {
     BadRequest(String),
     Unauthorized(String),
     Forbidden(String),
@@ -654,7 +654,7 @@ pub data ApiError : Eq {
     Unprocessable(String),
     PayloadTooLarge(String),
     Internal(String),
-}
+} : Eq
 
 /// Map an `ApiError` to its HTTP status code.
 pub def apiErrorStatus(err: ApiError): Int = match err {
@@ -689,12 +689,12 @@ pub def apiErrorMessage(err: ApiError): String = match err {
 /// Uses Sidra's compile-time phantom labels (`KnownLabel`, `Field l a`, `Ctor l a`)
 /// for zero-boilerplate decoding with structured `$.field` error paths.
 pub concept FromJson a {
-    fromJson: Value -> Result a DecodeErr
+    def fromJson: Value -> Result a DecodeErr
 }
 
 /// Generic JSON serialization concept (`data Resp : ToJson { ... }`).
 pub concept ToJson a {
-    toJson: a -> Value
+    def toJson: a -> Value
 }
 
 def lookupJsonField(fs: List (String, Value), key: String): Option Value = match fs {
@@ -724,28 +724,28 @@ def prependJsonIndex(idx: Int, e: DecodeErr): DecodeErr = {
     }
 }
 
-pub instance FromJson Unit {
+instance FromJson Unit {
     def fromJson(v) = match v {
         VNull -> Ok(Unit),
         _ -> Err(makeErr("$", "expected null")),
     }
 }
 
-pub instance FromJson Bool {
+instance FromJson Bool {
     def fromJson(v) = match v {
         VBool(b) -> Ok(b),
         _ -> Err(makeErr("$", "expected boolean")),
     }
 }
 
-pub instance FromJson Int {
+instance FromJson Int {
     def fromJson(v) = match v {
         VInt(n) -> Ok(n),
         _ -> Err(makeErr("$", "expected integer")),
     }
 }
 
-pub instance FromJson Float {
+instance FromJson Float {
     def fromJson(v) = match v {
         VFloat(f) -> Ok(f),
         VInt(n) -> Ok(i64ToFloat(n)),
@@ -753,18 +753,18 @@ pub instance FromJson Float {
     }
 }
 
-pub instance FromJson String {
+instance FromJson String {
     def fromJson(v) = match v {
         VStr(s) -> Ok(s),
         _ -> Err(makeErr("$", "expected string")),
     }
 }
 
-pub instance FromJson Value {
+instance FromJson Value {
     def fromJson(v) = Ok(v)
 }
 
-pub instance (FromJson a) => FromJson (Option a) {
+instance (FromJson a) => FromJson (Option a) {
     def fromJson(v) = match v {
         VNull -> Ok(None),
         other -> match fromJson(other) {
@@ -774,7 +774,7 @@ pub instance (FromJson a) => FromJson (Option a) {
     }
 }
 
-pub instance (FromJson a) => FromJson (List a) {
+instance (FromJson a) => FromJson (List a) {
     def fromJson(v) = match v {
         VArr(xs) -> {
             let cur = cell xs;
@@ -805,7 +805,7 @@ pub instance (FromJson a) => FromJson (List a) {
     }
 }
 
-pub instance (KnownLabel l, FromJson a) => FromJson (Field l a) {
+instance (KnownLabel l, FromJson a) => FromJson (Field l a) {
     def fromJson(v) = withField((key, wrap) -> match v {
         VObj(fs) -> match lookupJsonField(fs, key) {
             Some(fv) -> match fromJson(fv) {
@@ -824,7 +824,7 @@ pub instance (KnownLabel l, FromJson a) => FromJson (Field l a) {
 def isVariantMissErr(e: DecodeErr): Bool =
     e.path == "$" && strStartsWith(e.message, "unknown variant")
 
-pub instance (KnownLabel l, FromJson a) => FromJson (Ctor l a) {
+instance (KnownLabel l, FromJson a) => FromJson (Ctor l a) {
     def fromJson(v) = withCtor((tag, wrap) -> match v {
         VObj(fs) -> match lookupJsonField(fs, tag) {
             Some(inner) -> match fromJson(inner) {
@@ -846,7 +846,7 @@ pub instance (KnownLabel l, FromJson a) => FromJson (Ctor l a) {
     })
 }
 
-pub instance (FromJson a, FromJson b) => FromJson (Prod a b) {
+instance (FromJson a, FromJson b) => FromJson (Prod a b) {
     def fromJson(v) = {
         let a = fromJson(v)?;
         let b = fromJson(v)?;
@@ -854,7 +854,7 @@ pub instance (FromJson a, FromJson b) => FromJson (Prod a b) {
     }
 }
 
-pub instance (FromJson a, FromJson b) => FromJson (Sum a b) {
+instance (FromJson a, FromJson b) => FromJson (Sum a b) {
     def fromJson(v) = match fromJson(v) {
         Ok(a) -> Ok(InL(a)),
         Err(e1) ->
@@ -871,38 +871,38 @@ pub instance (FromJson a, FromJson b) => FromJson (Sum a b) {
     }
 }
 
-pub instance ToJson Unit {
+instance ToJson Unit {
     def toJson(_) = VNull
 }
 
-pub instance ToJson Bool {
+instance ToJson Bool {
     def toJson(b) = VBool(b)
 }
 
-pub instance ToJson Int {
+instance ToJson Int {
     def toJson(n) = VInt(n)
 }
 
-pub instance ToJson Float {
+instance ToJson Float {
     def toJson(f) = VFloat(f)
 }
 
-pub instance ToJson String {
+instance ToJson String {
     def toJson(s) = VStr(s)
 }
 
-pub instance ToJson Value {
+instance ToJson Value {
     def toJson(v) = v
 }
 
-pub instance (ToJson a) => ToJson (Option a) {
+instance (ToJson a) => ToJson (Option a) {
     def toJson(opt) = match opt {
         None -> VNull,
         Some(v) -> toJson(v),
     }
 }
 
-pub instance (ToJson a) => ToJson (List a) {
+instance (ToJson a) => ToJson (List a) {
     def toJson(xs) = {
         let cur = cell xs;
         let out: Cell (List Value) = cell Nil;
@@ -919,26 +919,26 @@ pub instance (ToJson a) => ToJson (List a) {
     }
 }
 
-pub instance (KnownLabel l, ToJson a) => ToJson (Field l a) {
+instance (KnownLabel l, ToJson a) => ToJson (Field l a) {
     def toJson(f) = match f {
         Field(v) -> VObj([(fieldName(f), toJson(v))]),
     }
 }
 
-pub instance (KnownLabel l, ToJson a) => ToJson (Ctor l a) {
+instance (KnownLabel l, ToJson a) => ToJson (Ctor l a) {
     def toJson(c) = match c {
         Ctor(v) -> VObj([(ctorName(c), toJson(v))]),
     }
 }
 
-pub instance (ToJson a, ToJson b) => ToJson (Prod a b) {
+instance (ToJson a, ToJson b) => ToJson (Prod a b) {
     def toJson(Prod(a, b)) = match (toJson(a), toJson(b)) {
         (VObj(fa), VObj(fb)) -> VObj(listAppend(fa, fb)),
         _ -> VNull,
     }
 }
 
-pub instance (ToJson a, ToJson b) => ToJson (Sum a b) {
+instance (ToJson a, ToJson b) => ToJson (Sum a b) {
     def toJson(s) = match s {
         InL(a) -> toJson(a),
         InR(b) -> toJson(b),
@@ -1007,22 +1007,22 @@ def lookupQueryParam(pairs: List (String, String), key: String): Option String =
 
 /// Typed query parameter decoding concept (`data SearchQuery : FromQuery { ... }`).
 pub concept FromQuery a {
-    fromQuery: List (String, String) -> Result a ApiError
+    def fromQuery: List (String, String) -> Result a ApiError
 }
 
 /// Single scalar query value parser used by `FromQuery (Field l a)`.
 pub concept FromQueryVal a {
-    fromQueryVal: Option String -> Result a ApiError
+    def fromQueryVal: Option String -> Result a ApiError
 }
 
-pub instance FromQueryVal String {
+instance FromQueryVal String {
     def fromQueryVal(opt) = match opt {
         Some(s) -> Ok(s),
         None -> Err(BadRequest("missing required query parameter")),
     }
 }
 
-pub instance FromQueryVal Int {
+instance FromQueryVal Int {
     def fromQueryVal(opt) = match opt {
         Some(s) -> match parseInt(s) {
             Ok(n) -> Ok(n),
@@ -1032,7 +1032,7 @@ pub instance FromQueryVal Int {
     }
 }
 
-pub instance FromQueryVal Bool {
+instance FromQueryVal Bool {
     def fromQueryVal(opt) = match opt {
         Some(s) -> {
             let ls = asciiLower(s);
@@ -1044,7 +1044,7 @@ pub instance FromQueryVal Bool {
     }
 }
 
-pub instance (FromQueryVal a) => FromQueryVal (Option a) {
+instance (FromQueryVal a) => FromQueryVal (Option a) {
     def fromQueryVal(opt) = match opt {
         None -> Ok(None),
         Some(s) ->
@@ -1056,15 +1056,15 @@ pub instance (FromQueryVal a) => FromQueryVal (Option a) {
     }
 }
 
-pub instance FromQuery Unit {
+instance FromQuery Unit {
     def fromQuery(_) = Ok(Unit)
 }
 
-pub instance FromQuery (List (String, String)) {
+instance FromQuery (List (String, String)) {
     def fromQuery(pairs) = Ok(pairs)
 }
 
-pub instance (KnownLabel l, FromQueryVal a) => FromQuery (Field l a) {
+instance (KnownLabel l, FromQueryVal a) => FromQuery (Field l a) {
     def fromQuery(pairs) = withField((key, wrap) -> match fromQueryVal(lookupQueryParam(pairs, key)) {
         Ok(v) -> Ok(wrap(v)),
         Err(BadRequest(m)) -> Err(BadRequest("query." + key + ": " + m)),
@@ -1072,7 +1072,7 @@ pub instance (KnownLabel l, FromQueryVal a) => FromQuery (Field l a) {
     })
 }
 
-pub instance (FromQuery a, FromQuery b) => FromQuery (Prod a b) {
+instance (FromQuery a, FromQuery b) => FromQuery (Prod a b) {
     def fromQuery(pairs) = {
         let a = fromQuery(pairs)?;
         let b = fromQuery(pairs)?;
@@ -1086,17 +1086,17 @@ pub instance (FromQuery a, FromQuery b) => FromQuery (Prod a b) {
 
 /// Single path-parameter parser (`String`, `Int`, `Int64`, `Bool`).
 pub concept FromParam a {
-    fromParam: String -> Result a ApiError
+    def fromParam: String -> Result a ApiError
 }
 
-pub instance FromParam String {
+instance FromParam String {
     def fromParam(raw) = match percentDecode(raw) {
         Ok(s) -> Ok(s),
         Err(e) -> Err(BadRequest("invalid path parameter: " + e)),
     }
 }
 
-pub instance FromParam Int {
+instance FromParam Int {
     def fromParam(raw) = match percentDecode(raw) {
         Err(e) -> Err(BadRequest("invalid path parameter: " + e)),
         Ok(decoded) -> match parseInt(decoded) {
@@ -1106,7 +1106,7 @@ pub instance FromParam Int {
     }
 }
 
-pub instance FromParam Bool {
+instance FromParam Bool {
     def fromParam(raw) = match percentDecode(raw) {
         Err(e) -> Err(BadRequest("invalid path parameter: " + e)),
         Ok(decoded) -> {
@@ -1120,35 +1120,35 @@ pub instance FromParam Bool {
 
 /// Multi-arity path parameter tuple extractor (supports `Path Int`, `Path (Int, String)`, etc.).
 pub concept FromPathParams a {
-    fromPathParams: List (String, String) -> Result a ApiError
+    def fromPathParams: List (String, String) -> Result a ApiError
 }
 
-pub instance FromPathParams String {
+instance FromPathParams String {
     def fromPathParams(ps) = match ps {
         Cons((_, raw), _) -> fromParam(raw),
         Nil -> Err(BadRequest("missing path parameter")),
     }
 }
 
-pub instance FromPathParams Int {
+instance FromPathParams Int {
     def fromPathParams(ps) = match ps {
         Cons((_, raw), _) -> fromParam(raw),
         Nil -> Err(BadRequest("missing integer path parameter")),
     }
 }
 
-pub instance FromPathParams Bool {
+instance FromPathParams Bool {
     def fromPathParams(ps) = match ps {
         Cons((_, raw), _) -> fromParam(raw),
         Nil -> Err(BadRequest("missing boolean path parameter")),
     }
 }
 
-pub instance FromPathParams (List (String, String)) {
+instance FromPathParams (List (String, String)) {
     def fromPathParams(ps) = Ok(ps)
 }
 
-pub instance (FromParam a, FromParam b) => FromPathParams (a, b) {
+instance (FromParam a, FromParam b) => FromPathParams (a, b) {
     def fromPathParams(ps) = match ps {
         Cons((_, r1), Cons((_, r2), _)) -> {
             let v1 = fromParam(r1)?;
@@ -1159,7 +1159,7 @@ pub instance (FromParam a, FromParam b) => FromPathParams (a, b) {
     }
 }
 
-pub instance (FromParam a, FromParam b, FromParam c) => FromPathParams (a, b, c) {
+instance (FromParam a, FromParam b, FromParam c) => FromPathParams (a, b, c) {
     def fromPathParams(ps) = match ps {
         Cons((_, r1), Cons((_, r2), Cons((_, r3), _))) -> {
             let v1 = fromParam(r1)?;
@@ -1229,7 +1229,7 @@ pub def immBytesToString(bs: ImmArray Int): String = {
 /// Extractor that reads only non-body request metadata (`RequestParts`) and shared state `s`.
 /// Allowed in any parameter position of a `WebHandler`.
 pub concept FromRequestParts s a {
-    fromRequestParts: (RequestParts, s) -> Result a ApiError
+    def fromRequestParts: (RequestParts, s) -> Result a ApiError
 }
 
 /// Extractor that may consume the request body (`Request`).
@@ -1239,29 +1239,29 @@ pub concept FromRequestParts s a {
 /// `Bytes`, `Request`) implement ONLY `FromRequest`, enforcing at compile time that
 /// every handler consumes the body at most once.
 pub concept FromRequest s a {
-    fromRequest: (Request, s) -> Result a ApiError
+    def fromRequest: (Request, s) -> Result a ApiError
 }
 
-pub instance FromRequestParts s RequestParts {
+instance FromRequestParts s RequestParts {
     def fromRequestParts(parts: RequestParts, _) = Ok(parts)
 }
 
-pub instance FromRequest s RequestParts {
+instance FromRequest s RequestParts {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
-pub instance (FromPathParams a) => FromRequestParts s (Path a) {
+instance (FromPathParams a) => FromRequestParts s (Path a) {
     def fromRequestParts(parts: RequestParts, _) = match fromPathParams(parts.pathParams) {
         Ok(v) -> Ok(Path(v)),
         Err(e) -> Err(e),
     }
 }
 
-pub instance (FromPathParams a) => FromRequest s (Path a) {
+instance (FromPathParams a) => FromRequest s (Path a) {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
-pub instance (FromQuery a) => FromRequestParts s (Query a) {
+instance (FromQuery a) => FromRequestParts s (Query a) {
     def fromRequestParts(parts: RequestParts, _) = {
         let pairs = parseQueryPairs(parts.rawQuery)?;
         let val = fromQuery(pairs)?;
@@ -1269,19 +1269,19 @@ pub instance (FromQuery a) => FromRequestParts s (Query a) {
     }
 }
 
-pub instance (FromQuery a) => FromRequest s (Query a) {
+instance (FromQuery a) => FromRequest s (Query a) {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
-pub instance FromRequestParts s Header {
+instance FromRequestParts s Header {
     def fromRequestParts(parts: RequestParts, _) = Ok(Header(parts.headers))
 }
 
-pub instance FromRequest s Header {
+instance FromRequest s Header {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
-pub instance FromRequestParts s Bearer {
+instance FromRequestParts s Bearer {
     def fromRequestParts(parts: RequestParts, _) = match headersGet(parts.headers, "authorization") {
         None -> Err(Unauthorized("missing Authorization header")),
         Some(raw) -> {
@@ -1297,32 +1297,32 @@ pub instance FromRequestParts s Bearer {
     }
 }
 
-pub instance FromRequest s Bearer {
+instance FromRequest s Bearer {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
-pub instance FromRequestParts s (State s) {
+instance FromRequestParts s (State s) {
     def fromRequestParts(_, st) = Ok(State(st))
 }
 
-pub instance FromRequest s (State s) {
+instance FromRequest s (State s) {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
-pub instance (FromRequestParts s a) => FromRequestParts s (Opt a) {
+instance (FromRequestParts s a) => FromRequestParts s (Opt a) {
     def fromRequestParts(parts: RequestParts, st) = match fromRequestParts(parts, st) {
         Ok(v) -> Ok(Opt(Some(v))),
         Err(_) -> Ok(Opt(None)),
     }
 }
 
-pub instance (FromRequestParts s a) => FromRequest s (Opt a) {
+instance (FromRequestParts s a) => FromRequest s (Opt a) {
     def fromRequest(req: Request, st) = fromRequestParts(req.parts, st)
 }
 
 // Body-consuming extractors: ONLY FromRequest (NEVER FromRequestParts!)
 
-pub instance FromRequest s Request {
+instance FromRequest s Request {
     def fromRequest(req: Request, _) = Ok(req)
 }
 
@@ -1456,7 +1456,7 @@ pub def decodeTextBytesStrict(bs: ImmArray Int): Result String ApiError =
         else Ok(bufToString(out))
     }
 
-pub instance FromRequest s Text {
+instance FromRequest s Text {
     def fromRequest(req: Request, _) = match req.bodyBytes {
         Some(bs) -> match decodeTextBytesStrict(bs) {
             Ok(s) -> Ok(Text(s)),
@@ -1466,14 +1466,14 @@ pub instance FromRequest s Text {
     }
 }
 
-pub instance FromRequest s Bytes {
+instance FromRequest s Bytes {
     def fromRequest(req: Request, _) = match req.bodyBytes {
         Some(bs) -> Ok(Bytes(bs)),
         None -> Ok(Bytes(stringToImmBytes(req.body))),
     }
 }
 
-pub instance (FromJson a) => FromRequest s (Json a) {
+instance (FromJson a) => FromRequest s (Json a) {
     def fromRequest(req: Request, _) = {
         let rawRes = match req.bodyBytes {
             Some(bs) -> decodeTextBytesStrict(bs),
@@ -1496,26 +1496,26 @@ pub instance (FromJson a) => FromRequest s (Json a) {
 
 /// Convert a handler return value into an HTTP `Response`.
 pub concept IntoResponse r {
-    intoResponse: r -> Response
+    def intoResponse: r -> Response
 }
 
-pub instance IntoResponse Response {
+instance IntoResponse Response {
     def intoResponse(resp) = resp
 }
 
-pub instance IntoResponse String {
+instance IntoResponse String {
     def intoResponse(s) = responseText(200, s)
 }
 
-pub instance IntoResponse Bytes {
+instance IntoResponse Bytes {
     def intoResponse(Bytes(bs)) = responseBytes(200, "application/octet-stream", bs)
 }
 
-pub instance (ToJson a) => IntoResponse (Json a) {
+instance (ToJson a) => IntoResponse (Json a) {
     def intoResponse(Json(val)) = responseJsonRaw(200, encodeJsonString(val))
 }
 
-pub instance IntoResponse ApiError {
+instance IntoResponse ApiError {
     def intoResponse(err) = {
         let status = apiErrorStatus(err);
         let msg = apiErrorMessage(err);
@@ -1524,11 +1524,11 @@ pub instance IntoResponse ApiError {
     }
 }
 
-pub instance (IntoResponse a) => IntoResponse (Int, a) {
+instance (IntoResponse a) => IntoResponse (Int, a) {
     def intoResponse((status, inner)) = responseWithStatus(intoResponse(inner), status)
 }
 
-pub instance (IntoResponse a, IntoResponse e) => IntoResponse (Result a e) {
+instance (IntoResponse a, IntoResponse e) => IntoResponse (Result a e) {
     def intoResponse(res) = match res {
         Ok(v) -> intoResponse(v),
         Err(e) -> intoResponse(e),
@@ -1542,21 +1542,21 @@ pub instance (IntoResponse a, IntoResponse e) => IntoResponse (Result a e) {
 /// The first `N - 1` parameters must implement `FromRequestParts s` (non-body) and
 /// the final parameter implements `FromRequest s` (body-consuming or non-body).
 pub concept WebHandler h s {
-    callHandler: (h, Request, s) -> Response
+    def callHandler: (h, Request, s) -> Response
 }
 
-pub instance (IntoResponse r) => WebHandler (() -> r) s {
+instance (IntoResponse r) => WebHandler (() -> r) s {
     def callHandler(f, _, _) = intoResponse(f())
 }
 
-pub instance (FromRequest s a, IntoResponse r) => WebHandler ((a) -> r) s {
+instance (FromRequest s a, IntoResponse r) => WebHandler ((a) -> r) s {
     def callHandler(f, req, st) = match fromRequest(req, st) {
         Ok(a) -> intoResponse(f(a)),
         Err(e) -> intoResponse(e),
     }
 }
 
-pub instance (FromRequestParts s a, FromRequest s b, IntoResponse r) => WebHandler ((a, b) -> r) s {
+instance (FromRequestParts s a, FromRequest s b, IntoResponse r) => WebHandler ((a, b) -> r) s {
     def callHandler(f, req: Request, st) = match fromRequestParts(req.parts, st) {
         Ok(a) -> match fromRequest(req, st) {
             Ok(b) -> intoResponse(f(a, b)),
@@ -1566,7 +1566,7 @@ pub instance (FromRequestParts s a, FromRequest s b, IntoResponse r) => WebHandl
     }
 }
 
-pub instance (
+instance (
     FromRequestParts s a,
     FromRequestParts s b,
     FromRequest s c,
@@ -1584,7 +1584,7 @@ pub instance (
     }
 }
 
-pub instance (
+instance (
     FromRequestParts s a,
     FromRequestParts s b,
     FromRequestParts s c,
@@ -1606,7 +1606,7 @@ pub instance (
     }
 }
 
-pub instance (
+instance (
     FromRequestParts s a,
     FromRequestParts s b,
     FromRequestParts s c,
@@ -1632,7 +1632,7 @@ pub instance (
     }
 }
 
-pub instance (
+instance (
     FromRequestParts s a,
     FromRequestParts s b,
     FromRequestParts s c,
@@ -1669,17 +1669,17 @@ pub instance (
 /// Heterogeneous tuples `(l1, l2)` compose statically with zero `dyn` boxing:
 /// `l1` runs outermost (request enters `l1` first, response exits `l1` last).
 pub concept Layer l s {
-    applyLayer: (l, (Request, s) -> Response) -> ((Request, s) -> Response)
+    def applyLayer: (l, (Request, s) -> Response) -> ((Request, s) -> Response)
 }
 
 /// No-op identity middleware layer.
 pub data IdentityLayer { IdentityLayer }
 
-pub instance Layer IdentityLayer s {
+instance Layer IdentityLayer s {
     def applyLayer(_, next) = next
 }
 
-pub instance (Layer l1 s, Layer l2 s) => Layer (l1, l2) s {
+instance (Layer l1 s, Layer l2 s) => Layer (l1, l2) s {
     def applyLayer((l1, l2), next) = applyLayer(l1, applyLayer(l2, next))
 }
 
@@ -1688,7 +1688,7 @@ pub instance (Layer l1 s, Layer l2 s) => Layer (l1, l2) s {
 /// Unified request-response service abstraction (implemented by frozen `Router s`
 /// and consumed by `web.test.TestClient`, `web.worker`, and `web.server`).
 pub concept Service svc req resp | svc -> req resp {
-    call: (svc, req) -> resp
+    def call: (svc, req) -> resp
 }
 
 // ============================================================================
@@ -2433,6 +2433,6 @@ pub def routerDispatch(router: Router s, req: Request): Response = match router 
     },
 }
 
-pub instance Service (Router s) Request Response {
+instance Service (Router s) Request Response {
     def call(router, req) = routerDispatch(router, req)
 }

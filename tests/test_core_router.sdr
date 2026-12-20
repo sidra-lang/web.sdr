@@ -34,35 +34,35 @@ def assertTrue(label: String, cond: Bool): Void =
 
 // --- Zero-keyword Generic JSON & Query DTOs ---
 
-pub data Address : FromJson, ToJson, Eq {
+pub data Address {
     city: String,
     zip: Int,
-}
+} : FromJson, ToJson, Eq
 
-pub data CreateUserReq : FromJson, ToJson, Eq {
+pub data CreateUserReq {
     name: String,
     age: Int,
     nickname: Option String,
     addr: Address,
-}
+} : FromJson, ToJson, Eq
 
-pub data UserResp : FromJson, ToJson, Eq {
+pub data UserResp {
     id: Int,
     name: String,
     age: Int,
     tag: String,
-}
+} : FromJson, ToJson, Eq
 
-pub data SearchQuery : FromQuery, Eq {
+pub data SearchQuery {
     page: Int,
     active: Bool,
     q: Option String,
-}
+} : FromQuery, Eq
 
-pub data MyEvent : FromJson, ToJson, Eq {
+pub data MyEvent {
     First { label: Int },
     Second { code: String },
-}
+} : FromJson, ToJson, Eq
 
 pub data AppState {
     AppState { env: String, subName: String }
@@ -75,7 +75,7 @@ pub data SubState {
 // Custom static-dispatch Layer to verify tuple onion ordering
 pub data TraceLayer(String)
 
-pub instance Layer TraceLayer s {
+instance Layer TraceLayer s {
     def applyLayer(TraceLayer(tag), next) = (req: Request, st) -> {
         let resp: Response = next(req, st);
         let prev = match headersGet(resp.headers, "x-trace") {

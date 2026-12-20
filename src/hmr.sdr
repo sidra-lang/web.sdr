@@ -54,19 +54,19 @@ use web.server.{
 // ============================================================================
 
 /// Events broadcast by `HmrHub` over the `/__hmr` Server-Sent Events stream.
-pub data HmrEvent : Eq {
+pub data HmrEvent {
     HmrConnected { version: Int, status: String, error: String },
     HmrBuilding { version: Int, changed: List String },
     HmrReload { version: Int, durationMs: Int, changed: List String },
     HmrFullReload { version: Int, durationMs: Int, changed: List String },
     HmrError { version: Int, durationMs: Int, message: String },
-}
+} : Eq
 
 /// Outcome of executing one HMR rebuild cycle.
-pub data HmrBuildResult : Eq {
+pub data HmrBuildResult {
     HmrBuildOk { version: Int, durationMs: Int, fullReload: Bool },
     HmrBuildErr { version: Int, durationMs: Int, message: String },
-}
+} : Eq
 
 /// Configuration for `HmrHub`, `HmrLayer`, and `startHmrDevServer`.
 pub data HmrConfig {
@@ -406,13 +406,13 @@ def hmrUnregisterSub(hub: HmrHub, subId: Int, ch: Chan HmrEvent): Void = match h
 // 4. Recursive Filesystem Watcher & Build Runner
 // ============================================================================
 
-data FileStamp : Eq {
+data FileStamp {
     FileStamp {
         path: String,
         mtimeMs: Int,
         size: Int,
     }
-}
+} : Eq
 
 def strListAnySuffix(s: String, suffixes: List String): Bool = {
     let cur = cell suffixes;

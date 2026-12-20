@@ -47,7 +47,7 @@ pub def uuidV7RequestIdLayer(): UuidV7RequestIdLayer = UuidV7Live {
     fallbackMu: mvarNew((
         intToI64(0),
         0,
-        if (supportsDefaultEntropy()) fromEntropy() else fromSeed(0x5745425F5637i64),
+        if (supportsDefaultEntropy()) fromEntropy() else fromSeed(0x5745425F5637),
     )),
 }
 
@@ -67,7 +67,7 @@ instance Layer UuidV7RequestIdLayer s {
             headerName,
             req,
             () -> {
-                let tsMs = if (supportsDefaultEntropy()) nowMs() else 1735689600000i64;
+                let tsMs = if (supportsDefaultEntropy()) nowMs() else 1735689600000;
                 nextMonotonicV7(fallbackMu, tsMs)
             },
             next,

@@ -170,12 +170,12 @@ def testProtoKernels(): Void = {
     };
 
     match parseContentLengthStrict("1024") {
-        Ok(v) -> assertTrue("cl_1024", v == 1024i64),
+        Ok(v) -> assertTrue("cl_1024", v == 1024),
         Err(e) -> panic("cl failed: " + e.message),
     };
     // Arbitrary leading zeros must not trigger premature char-length overflow
     match parseContentLengthStrict("000000000000000000001") {
-        Ok(v) -> assertTrue("cl_lead_zero_1", v == 1i64),
+        Ok(v) -> assertTrue("cl_lead_zero_1", v == 1),
         Err(e) -> panic("cl leading zeros failed: " + e.message),
     };
     assertTrue("cl_neg_reject", match parseContentLengthStrict("-5") { Err(_) -> true, Ok(_) -> false });
@@ -183,7 +183,7 @@ def testProtoKernels(): Void = {
     assertTrue("cl_overflow_reject", match parseContentLengthStrict("9999999999999999999") { Err(_) -> true, Ok(_) -> false });
 
     match parseContentLengthHeaderValue("42, 42") {
-        Ok(v) -> assertTrue("cl_dup_same", v == 42i64),
+        Ok(v) -> assertTrue("cl_dup_same", v == 42),
         Err(e) -> panic("cl_dup_same failed: " + e.message),
     };
     assertTrue("cl_dup_diff", match parseContentLengthHeaderValue("42, 43") { Err(e) -> e.status == 400, Ok(_) -> false });
@@ -197,7 +197,7 @@ def testProtoKernels(): Void = {
         RawHeader { name: "content-length", value: "10" },
         RawHeader { name: "transfer-encoding", value: "chunked" },
     ];
-    match resolveBodyFraming(smuggleHdrs, 1024i64) {
+    match resolveBodyFraming(smuggleHdrs, 1024) {
         Err(e) -> assertEqInt("smuggle_cl_te", e.status, 400),
         Ok(_) -> panic("CL+TE smuggling MUST be rejected"),
     };
@@ -207,14 +207,14 @@ def testProtoKernels(): Void = {
         RawHeader { name: "content-length", value: "10" },
         RawHeader { name: "content-length", value: "20" },
     ];
-    match resolveBodyFraming(dupDiffHdrs, 1024i64) {
+    match resolveBodyFraming(dupDiffHdrs, 1024) {
         Err(e) -> assertEqInt("smuggle_dup_cl", e.status, 400),
         Ok(_) -> panic("duplicate unequal Content-Length MUST be rejected"),
     };
 
     // Payload too large -> 413
     let tooBigHdrs = [RawHeader { name: "content-length", value: "2048" }];
-    match resolveBodyFraming(tooBigHdrs, 1024i64) {
+    match resolveBodyFraming(tooBigHdrs, 1024) {
         Err(e) -> assertEqInt("cl_413", e.status, 413),
         Ok(_) -> panic("expected 413"),
     };
@@ -223,37 +223,37 @@ def testProtoKernels(): Void = {
     let teOnlyHdrs = [RawHeader { name: "transfer-encoding", value: "chunked" }];
     assertTrue(
         "http10_te_400",
-        match resolveBodyFramingForVersion(0, teOnlyHdrs, 1024i64) { Err(e) -> e.status == 400, Ok(_) -> false },
+        match resolveBodyFramingForVersion(0, teOnlyHdrs, 1024) { Err(e) -> e.status == 400, Ok(_) -> false },
     );
 
-    match parseChunkSizeLine("1a;ext=val;q=\"a\\\"b\"", 1024i64) {
-        Ok(sz) -> assertTrue("chunk_1a", sz == 26i64),
+    match parseChunkSizeLine("1a;ext=val;q=\"a\\\"b\"", 1024) {
+        Ok(sz) -> assertTrue("chunk_1a", sz == 26),
         Err(e) -> panic("chunk_1a failed: " + e.message),
     };
-    match parseChunkSizeLine("0000000000000000000a", 1024i64) {
-        Ok(sz) -> assertTrue("chunk_lead_zero_a", sz == 10i64),
+    match parseChunkSizeLine("0000000000000000000a", 1024) {
+        Ok(sz) -> assertTrue("chunk_lead_zero_a", sz == 10),
         Err(e) -> panic("chunk leading zeros failed: " + e.message),
     };
     assertTrue("chunk_ext_bad_empty_name", !isValidChunkExt(";=bad"));
     assertTrue("chunk_ext_bad_unclosed", !isValidChunkExt(";k=\"unclosed"));
-    assertTrue("chunk_ext_reject", match parseChunkSizeLine("5;=bad", 1024i64) { Err(e) -> e.status == 400, Ok(_) -> false });
-    assertTrue("chunk_lead_space_reject", match parseChunkSizeLine(" 5", 1024i64) { Err(e) -> e.status == 400, Ok(_) -> false });
-    match parseChunkSizeLine("ff", 100i64) {
+    assertTrue("chunk_ext_reject", match parseChunkSizeLine("5;=bad", 1024) { Err(e) -> e.status == 400, Ok(_) -> false });
+    assertTrue("chunk_lead_space_reject", match parseChunkSizeLine(" 5", 1024) { Err(e) -> e.status == 400, Ok(_) -> false });
+    match parseChunkSizeLine("ff", 100) {
         Err(e) -> assertEqInt("chunk_413", e.status, 413),
         Ok(_) -> panic("expected 413 for oversized chunk"),
     };
 
     let head = "POST /submit HTTP/1.1\r\nHost: local\r\nContent-Length: 5";
-    match parseRequestHead(head, 16, 1024i64) {
+    match parseRequestHead(head, 16, 1024) {
         Ok((rl, _, framing)) -> {
             assertEq("head_path", rl.path, "/submit");
-            assertTrue("head_cl5", match framing { FramingContentLength(n) -> n == 5i64, _ -> false })
+            assertTrue("head_cl5", match framing { FramingContentLength(n) -> n == 5, _ -> false })
         },
         Err(e) -> panic("parseRequestHead failed: " + e.message),
     };
     // RFC 9112 §3.2.2: absolute-form target authority determines effective Host header
     let absHead = "GET http://api.example:8443/v1?x=1 HTTP/1.1\r\nHost: ignored.local";
-    match parseRequestHead(absHead, 16, 1024i64) {
+    match parseRequestHead(absHead, 16, 1024) {
         Ok((rl, hdrs, _)) -> {
             assertEq("abs_head_path", rl.path, "/v1");
             let effHost = match hdrs {
@@ -264,11 +264,11 @@ def testProtoKernels(): Void = {
         },
         Err(e) -> panic("abs parseRequestHead failed: " + e.message),
     };
-    match parseRequestHead("GET / HTTP/1.1\r\nX-No-Host: 1", 16, 1024i64) {
+    match parseRequestHead("GET / HTTP/1.1\r\nX-No-Host: 1", 16, 1024) {
         Err(e) -> assertEqInt("head_no_host_400", e.status, 400),
         Ok(_) -> panic("expected 400 for HTTP/1.1 missing Host"),
     };
-    match parseRequestHead("GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\nC: 3", 2, 1024i64) {
+    match parseRequestHead("GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\nC: 3", 2, 1024) {
         Err(e) -> assertEqInt("head_431", e.status, 431),
         Ok(_) -> panic("expected 431 for too many headers"),
     }

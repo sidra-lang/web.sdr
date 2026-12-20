@@ -44,10 +44,10 @@ use web.core.{
 
 /// Explicit adapter error returned when a response or request cannot be represented
 /// on the Cloudflare Workers wire bridge.
-pub data WorkerError : Eq {
+pub data WorkerError {
     WorkerUnsupportedBody(String),
     WorkerInvalidBase64(String),
-}
+} : Eq
 
 /// Format a `WorkerError` into a human-readable diagnostic string.
 pub def workerErrorMessage(err: WorkerError): String = match err {

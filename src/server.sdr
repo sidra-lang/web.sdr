@@ -95,16 +95,16 @@ pub def serverConfig(host: String, port: Int): ServerConfig = ServerConfig {
     writeTimeoutMs: 10000,
     maxHeaderBytes: 16384,
     maxHeaderCount: 100,
-    maxBodyBytes: 4194304i64,
+    maxBodyBytes: 4194304,
     maxRequestsPerConn: 1000,
     shutdownGraceMs: 5000,
 }
 
 /// Outcome of bounded graceful shutdown (`stopServerGraceful`).
-pub data ShutdownStatus : Eq {
+pub data ShutdownStatus {
     ShutdownClean,
     ShutdownTimedOut { remainingConns: Int },
-}
+} : Eq
 
 /// Active TCP connection record with **single-owner close** semantics:
 /// - Only the thread owning `stream` (accept loop on send failure, or the I/O worker upon exiting
@@ -304,7 +304,7 @@ pub def stopServer(srv: RunningServer): Void = {
 // 2. Binary-Safe Buffered ByteStream Reader (64-bit Overflow-Safe Capacity)
 // ============================================================================
 
-def maxSafeAllocBytes64(): Int64 = 268435456i64 // 256 MiB safe upper bound per single buffer
+def maxSafeAllocBytes64(): Int64 = 268435456 // 256 MiB safe upper bound per single buffer
 
 data BufReader {
     BufReader {
@@ -375,7 +375,7 @@ def bufReaderEnsureCap(r: BufReader, extra: Int): Result Void String = {
     }
 }
 
-def bufReaderFill(stream, r: BufReader, chunkSize: Int): (ByteStream s) => (s, BufReader, Int) -> Result Int String = {
+def (ByteStream s) => bufReaderFill(stream: s, r: BufReader, chunkSize: Int): Result Int String = {
     let tmp = ptrAllocBytes(chunkSize);
     match streamReadPtr(stream, tmp, chunkSize) {
         Err(e) -> Err(e),
@@ -515,11 +515,7 @@ data HeadReadOutcome {
     HeadError(ProtoError),
 }
 
-def readRequestHeadBlock(
-    stream,
-    reader: BufReader,
-    maxHeaderBytes: Int,
-): (ByteStream s) => (s, BufReader, Int) -> HeadReadOutcome = {
+def (ByteStream s) => readRequestHeadBlock(stream: s, reader: BufReader, maxHeaderBytes: Int): HeadReadOutcome = {
     let done = cell false;
     let out: Cell HeadReadOutcome = cell HeadEof;
     while (!@done) {
@@ -565,11 +561,7 @@ def readRequestHeadBlock(
     @out
 }
 
-def readExactBodyBytes(
-    stream,
-    reader: BufReader,
-    expectedLen: Int,
-): (ByteStream s) => (s, BufReader, Int) -> Result(ImmArray Int) ProtoError = {
+def (ByteStream s) => readExactBodyBytes(stream: s, reader: BufReader, expectedLen: Int): Result(ImmArray Int) ProtoError = {
     let out = arrayNew(expectedLen, 0);
     let written = cell 0;
     let err: Cell (Option ProtoError) = cell None;
@@ -602,11 +594,7 @@ def readExactBodyBytes(
     }
 }
 
-def readCrlfLine(
-    stream,
-    reader: BufReader,
-    maxLineBytes: Int,
-): (ByteStream s) => (s, BufReader, Int) -> Result String ProtoError = {
+def (ByteStream s) => readCrlfLine(stream: s, reader: BufReader, maxLineBytes: Int): Result String ProtoError = {
     let done = cell false;
     let out: Cell (Result String ProtoError) = cell Err(ProtoError { status: 400, message: "unexpected EOF" });
     while (!@done) {
@@ -667,17 +655,13 @@ pub def nextChunkBufCap(currentCap: Int64, needed: Int64, hardCap: Int64): Optio
         Some(@nc)
     }
 
-def readChunkedBodyBytes(
-    stream,
-    reader: BufReader,
-    maxBodyBytes: Int64,
-): (ByteStream s) => (s, BufReader, Int64) -> Result(ImmArray Int) ProtoError = {
+def (ByteStream s) => readChunkedBodyBytes(stream: s, reader: BufReader, maxBodyBytes: Int64): Result(ImmArray Int) ProtoError = {
     let hardCap64 = if (maxBodyBytes >= intToI64(0) && maxBodyBytes < maxSafeAllocBytes64()) {
         maxBodyBytes
     } else {
         maxSafeAllocBytes64()
     };
-    let cap64 = cell 1024i64;
+    let cap64 = cell 1024;
     let acc = cell arrayNew(1024, 0);
     let total64 = cell intToI64(0);
     let finished = cell false;
@@ -889,11 +873,7 @@ pub def utf8TruncateBytes(bs: ImmArray Int, maxBytes: Int): ImmArray Int = {
 }
 
 /// Write an unmasked RFC 6455 server-role WebSocket frame with arbitrary raw payload bytes.
-def wsSendFrameRaw(
-    stream,
-    opcode: Int,
-    payload: ImmArray Int,
-): (ByteStream s) => (s, Int, ImmArray Int) -> Result Void String = {
+def (ByteStream s) => wsSendFrameRaw(stream: s, opcode: Int, payload: ImmArray Int): Result Void String = {
     let plen = immArrayLen(payload);
     let hdrLen = if (plen < 126) 2 else if (plen <= 65535) 4 else 10;
     let total = hdrLen + plen;
@@ -925,11 +905,7 @@ def wsSendFrameRaw(
 }
 
 /// Write an RFC 6455 control frame (`Ping` / `Pong`) enforcing the 125-byte payload limit (RFC 6455 §5.5).
-def wsSendControlFrameRaw(
-    stream,
-    opcode: Int,
-    payload: ImmArray Int,
-): (ByteStream s) => (s, Int, ImmArray Int) -> Result Void String =
+def (ByteStream s) => wsSendControlFrameRaw(stream: s, opcode: Int, payload: ImmArray Int): Result Void String =
     if (immArrayLen(payload) > 125) {
         Err("WebSocket control frame payload exceeds 125-byte RFC 6455 limit")
     } else {
@@ -937,10 +913,7 @@ def wsSendControlFrameRaw(
     }
 
 /// Write an RFC 6455 UTF-8 text frame from raw bytes (preserving embedded `U+0000` after UTF-8 check).
-def wsSendTextBytesRaw(
-    stream,
-    payload: ImmArray Int,
-): (ByteStream s) => (s, ImmArray Int) -> Result Void String =
+def (ByteStream s) => wsSendTextBytesRaw(stream: s, payload: ImmArray Int): Result Void String =
     if (!isValidUtf8Bytes(payload)) {
         Err("invalid UTF-8 bytes for outbound WebSocket text frame")
     } else {
@@ -949,11 +922,7 @@ def wsSendTextBytesRaw(
 
 /// Write an RFC 6455 Close frame from raw UTF-8 reason bytes (preserving `U+0000` and truncating
 /// strictly on a UTF-8 code-point boundary to `<= 123` bytes).
-def wsSendCloseBytesRaw(
-    stream,
-    code: Int,
-    reasonBytes: ImmArray Int,
-): (ByteStream s) => (s, Int, ImmArray Int) -> Result Void String =
+def (ByteStream s) => wsSendCloseBytesRaw(stream: s, code: Int, reasonBytes: ImmArray Int): Result Void String =
     if (!isValidUtf8Bytes(reasonBytes)) {
         Err("invalid UTF-8 bytes for outbound WebSocket close reason")
     } else {
@@ -970,17 +939,10 @@ def wsSendCloseBytesRaw(
         wsSendFrameRaw(stream, 8, arrayFreeze(arr))
     }
 
-def wsSendCloseRaw(
-    stream,
-    code: Int,
-    reason: String,
-): (ByteStream s) => (s, Int, String) -> Result Void String =
+def (ByteStream s) => wsSendCloseRaw(stream: s, code: Int, reason: String): Result Void String =
     wsSendCloseBytesRaw(stream, code, stringToImmBytes(reason))
 
-def wsReadSingleFrame(
-    stream,
-    maxPayload: Int,
-): (ByteStream s) => (s, Int) -> Result(Bool, Int, ImmArray Int)(Int, String) = {
+def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool, Int, ImmArray Int)(Int, String) = {
     let hdr = ptrAllocBytes(2);
     match streamReadExactPtr(stream, hdr, 2) {
         Err(e) -> Err((1006, e)),
@@ -1071,11 +1033,7 @@ def wsReadSingleFrame(
     }
 }
 
-def wsDeliverAssembledData(
-    stream,
-    opcode: Int,
-    fullBytes: ImmArray Int,
-): (ByteStream s) => (s, Int, ImmArray Int) -> Result WsFrame String =
+def (ByteStream s) => wsDeliverAssembledData(stream: s, opcode: Int, fullBytes: ImmArray Int): Result WsFrame String =
     if (opcode == 2) {
         Ok(WsFrameBinary(fullBytes))
     } else if (!isValidUtf8Bytes(fullBytes)) {
@@ -1085,10 +1043,7 @@ def wsDeliverAssembledData(
         Ok(WsFrameText { text: immBytesToString(fullBytes), rawBytes: fullBytes })
     }
 
-def wsServerRecvMessage(
-    stream,
-    stVar: MVar WsFragState,
-): (ByteStream s) => (s, MVar WsFragState) -> Result WsFrame String = {
+def (ByteStream s) => wsServerRecvMessage(stream: s, stVar: MVar WsFragState): Result WsFrame String = {
     let maxMsg = wsMaxMessageBytes();
     let done = cell false;
     let out: Cell (Result WsFrame String) = cell Err("WebSocket closed");
@@ -1269,7 +1224,7 @@ def validateOutgoingHeaders(hdrs: Headers): Bool = {
     @ok
 }
 
-def writeImmBytesChunked(stream, bs: ImmArray Int): (ByteStream s) => (s, ImmArray Int) -> Result Void String = {
+def (ByteStream s) => writeImmBytesChunked(stream: s, bs: ImmArray Int): Result Void String = {
     let total = immArrayLen(bs);
     if (total == 0) {
         Ok(())
@@ -1358,15 +1313,7 @@ def parseContentRangeTotal(cr: String): Option Int64 = {
 ///
 /// Strictly separates pre-head failures (returns a clean `500`) from post-head socket I/O failures
 /// (returns `Err(e)` to terminate the TCP connection immediately without appending a second status line).
-def writeFileResponseAtomic(
-    stream,
-    reqMethod: Method,
-    resp: Response,
-    path: String,
-    offset: Int64,
-    length: Int64,
-    wantKeepAlive: Bool,
-): (ByteStream s) => (s, Method, Response, String, Int64, Int64, Bool) -> Result Bool String = {
+def (ByteStream s) => writeFileResponseAtomic(stream: s, reqMethod: Method, resp: Response, path: String, offset: Int64, length: Int64, wantKeepAlive: Bool): Result Bool String = {
     let cleanHdrs = headersRemove(resp.headers, "transfer-encoding");
     let expectedCrTotal = match headersGet(cleanHdrs, "content-range") {
         Some(cr) -> parseContentRangeTotal(cr),
@@ -1417,7 +1364,7 @@ def writeFileResponseAtomic(
                             let err: Cell (Option String) = cell None;
                             while (@sent < sendLen && match @err { None -> true, Some(_) -> false }) {
                                 let rem = sendLen - @sent;
-                                let step = if (rem > 65536i64) 65536 else i64ToInt(rem);
+                                let step = if (rem > 65536) 65536 else i64ToInt(rem);
                                 let chunkStr = mmapSliceToString(mm, i64ToInt(offset + @sent), step);
                                 match streamWrite(stream, chunkStr) {
                                     Ok(_) -> sent <- @sent + intToI64(step),
@@ -1444,13 +1391,7 @@ def writeFileResponseAtomic(
     }
 }
 
-def runWsUpgrade(
-    stream,
-    resp: Response,
-    acceptKey: String,
-    protocol: Option String,
-    onUpgrade: (UpgradeConn) -> Void,
-): (ByteStream s, Send s) => (s, Response, String, Option String, (UpgradeConn) -> Void) -> Result Void String = {
+def (ByteStream s, Send s) => runWsUpgrade(stream: s, resp: Response, acceptKey: String, protocol: Option String, onUpgrade: (UpgradeConn) -> Void): Result Void String = {
     let h0 = headersRemove(headersRemove(resp.headers, "content-length"), "transfer-encoding");
     let h1 = headersSet(h0, "upgrade", "websocket");
     let h2 = headersSet(h1, "connection", "Upgrade");
@@ -1478,11 +1419,7 @@ def runWsUpgrade(
     Ok(())
 }
 
-def writeInternalError500(
-    stream,
-    reqMethod: Method,
-    msg: String,
-): (ByteStream s) => (s, Method, String) -> Result Bool String = {
+def (ByteStream s) => writeInternalError500(stream: s, reqMethod: Method, msg: String): Result Bool String = {
     let h0 = headersSet(headersEmpty(), "content-type", "text/plain; charset=utf-8");
     let h1 = headersSet(h0, "content-length", intToStr(strLen(msg)));
     let h2 = headersSet(h1, "connection", "close");
@@ -1553,15 +1490,7 @@ def (ByteStream s) => streamBodyChunks(
     }
 }
 
-def writeResponse(
-    stream,
-    reqMethod: Method,
-    versionMinor: Int,
-    rawResp: Response,
-    wantKeepAlive: Bool,
-    isCancelled: () -> Bool,
-    setReadTimeout: (Int) -> Void,
-): (ByteStream s, Send s) => (s, Method, Int, Response, Bool, () -> Bool, (Int) -> Void) -> Result Bool String = {
+def (ByteStream s, Send s) => writeResponse(stream: s, reqMethod: Method, versionMinor: Int, rawResp: Response, wantKeepAlive: Bool, isCancelled: () -> Bool, setReadTimeout: (Int) -> Void): Result Bool String = {
     if (!validateOutgoingHeaders(rawResp.headers)) {
         writeInternalError500(stream, reqMethod, "invalid outgoing response header")
     } else {
@@ -1775,14 +1704,7 @@ def bytesContainNul(bs: ImmArray Int): Bool = {
     @found
 }
 
-def serveStreamLoop(
-    stream,
-    dispatch: (Request) -> Response,
-    cfg: ServerConfig,
-    isStopping: () -> Bool,
-    isCancelled: () -> Bool,
-    setReadTimeout: (Int) -> Void,
-): (ByteStream s, Send s) => (s, (Request) -> Response, ServerConfig, () -> Bool, () -> Bool, (Int) -> Void) -> Void = {
+def (ByteStream s, Send s) => serveStreamLoop(stream: s, dispatch: (Request) -> Response, cfg: ServerConfig, isStopping: () -> Bool, isCancelled: () -> Bool, setReadTimeout: (Int) -> Void): Void = {
     let reader = bufReaderNew();
     let reqCount = cell 0;
     let alive = cell true;
@@ -2405,7 +2327,7 @@ def ifRangeAllowsPartial(hdrs: Headers, currentStrongEtag: String): Bool =
 
 /// Maximum static file size (16 MiB) for single-mmap content-hashed strong ETag + snapshot serving.
 /// Files larger than this threshold stream via `BodyFile` with a weak ETag (`W/"..."`).
-def staticSingleMmapMaxBytes64(): Int64 = 16777216i64
+def staticSingleMmapMaxBytes64(): Int64 = 16777216
 
 def u32(x: Int): Int = x & 0xFFFFFFFF
 
@@ -2468,7 +2390,7 @@ pub def staticSha256Hex(bs: ImmArray Int): String = {
                 0x80
             } else if (pos >= totalPadded - 8) {
                 let shift = (totalPadded - 1 - pos) * 8;
-                i64ToInt((bitLen64 >>> shift) & 255i64)
+                i64ToInt((bitLen64 >>> shift) & 255)
             } else {
                 0
             };

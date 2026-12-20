@@ -49,15 +49,15 @@ def assertEq(label: String, got: String, want: String): Void =
 def assertTrue(label: String, cond: Bool): Void =
     if (!cond) panic("FAIL [" + label + "]: expected true") else ()
 
-pub data EchoReq : FromJson, ToJson {
+pub data EchoReq {
     msg: String,
     n: Int,
-}
+} : FromJson, ToJson
 
-pub data EchoResp : FromJson, ToJson {
+pub data EchoResp {
     echo: String,
     doubled: Int,
-}
+} : FromJson, ToJson
 
 def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
     let cap = cell 4096;
@@ -458,7 +458,7 @@ def makeImmBytes(vals: List Int): ImmArray Int = {
 }
 
 def testFullServer(): Void = {
-    let tag = intToStr(i64ToInt(nowMs() & 2147483647i64));
+    let tag = intToStr(i64ToInt(nowMs() & 2147483647));
     let tmpDir = "/tmp/sidra_web_static_" + tag;
     let outsideFile = "/tmp/sidra_web_outside_" + tag + ".txt";
     let _ = mkdirAll(tmpDir);
@@ -529,7 +529,7 @@ def testFullServer(): Void = {
                 "etag",
                 "\"fs-v1\"",
             ),
-            body: BodyFile { path: staleRangeFile, offset: 2i64, length: 4i64 },
+            body: BodyFile { path: staleRangeFile, offset: 2, length: 4 },
         }),
         get("/file-unknown-len", () -> Response {
             status: 200,
@@ -538,7 +538,7 @@ def testFullServer(): Void = {
                 "etag",
                 "\"fu-v1\"",
             ),
-            body: BodyFile { path: staleRangeFile, offset: 0i64, length: -1i64 },
+            body: BodyFile { path: staleRangeFile, offset: 0, length: -1 },
         }),
         get("/host-echo", (parts: RequestParts) -> match headersGet(parts.headers, "host") { Some(v) -> v, None -> "none" }),
         head("/explicit-head", () -> "should-never-appear-on-wire"),
@@ -552,7 +552,7 @@ def testFullServer(): Void = {
                 "content-length",
                 "4",
             ),
-            body: BodyFile { path: staleRangeFile, offset: 0i64, length: 4i64 },
+            body: BodyFile { path: staleRangeFile, offset: 0, length: 4 },
         }),
         get("/bad-header", () -> responseSetHeader(responseText(200, "ok"), "x-evil", "good\r\nInjected: 1")),
         post("/echo", (Json(req): Json EchoReq) -> Json(EchoResp { echo: req.msg, doubled: req.n * 2 })),
@@ -638,7 +638,7 @@ def testFullServer(): Void = {
         writeTimeoutMs: 2000,
         maxHeaderBytes: cfg0.maxHeaderBytes,
         maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 65536i64,
+        maxBodyBytes: 65536,
         maxRequestsPerConn: 100,
         shutdownGraceMs: 2000,
     };
@@ -1101,8 +1101,8 @@ def testFullServer(): Void = {
     let http10CloseKa = immToStr(sendRawOnce(port, "GET /ping HTTP/1.0\r\nConnection: close, keep-alive\r\n\r\n"));
     assertTrue("http10_close_beats_ka", strContains(http10CloseKa, "connection: close"));
 
-    assertTrue("cap_clamp", match nextChunkBufCap(8i64, 15i64, 16i64) { Some(v) -> v == 16i64, None -> false });
-    assertTrue("cap_exceed", match nextChunkBufCap(8i64, 17i64, 16i64) { None -> true, Some(_) -> false });
+    assertTrue("cap_clamp", match nextChunkBufCap(8, 15, 16) { Some(v) -> v == 16, None -> false });
+    assertTrue("cap_exceed", match nextChunkBufCap(8, 17, 16) { None -> true, Some(_) -> false });
 
     // 20. Astra v3 P1-2: BodyFile 206 with mismatched Content-Range total aborts BEFORE headers with 500
     let stale206 = immToStr(sendRawOnce(port, "GET /stale-206-file HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
@@ -1483,7 +1483,7 @@ def testMaxReqAndBoundedShutdown(): Void = {
         writeTimeoutMs: 1000,
         maxHeaderBytes: cfg0.maxHeaderBytes,
         maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096i64,
+        maxBodyBytes: 4096,
         maxRequestsPerConn: 2,
         shutdownGraceMs: 20,
     };
@@ -1519,7 +1519,7 @@ def testMaxReqAndBoundedShutdown(): Void = {
         ()
     });
     let waitStart = monotonicMs();
-    while (atomicLoad(inHandler) == 0 && monotonicMs() - waitStart < 1000i64) {
+    while (atomicLoad(inHandler) == 0 && monotonicMs() - waitStart < 1000) {
         sleepMs(2)
     };
     assertTrue("slow_handler_entered", atomicLoad(inHandler) == 1);
@@ -1527,16 +1527,16 @@ def testMaxReqAndBoundedShutdown(): Void = {
     let shutRes = stopServerGraceful(srv);
     let elapsed = monotonicMs() - t0;
     assertTrue("bounded_shutdown_timedout", match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false });
-    assertTrue("bounded_shutdown_strict_deadline", elapsed < 100i64);
+    assertTrue("bounded_shutdown_strict_deadline", elapsed < 100);
     // Repeated stopServerGraceful must return the cached ShutdownTimedOut immediately (idempotent)
     let tRepeat = monotonicMs();
     let shutRes2 = stopServerGraceful(srv);
     assertTrue("bounded_shutdown_idempotent", shutRes2 == shutRes);
-    assertTrue("bounded_shutdown_idempotent_fast", monotonicMs() - tRepeat < 25i64);
+    assertTrue("bounded_shutdown_idempotent_fast", monotonicMs() - tRepeat < 25);
     // Verify unified background reaper completes actorStop(acceptActor) after handler wakes
     let reapWaitStart = monotonicMs();
     let reaped = cell false;
-    while (!@reaped && monotonicMs() - reapWaitStart < 1000i64) {
+    while (!@reaped && monotonicMs() - reapWaitStart < 1000) {
         match chanTryRecv(srv.reapDoneChan) {
             Some(_) -> reaped <- true,
             None -> sleepMs(5),
@@ -1687,7 +1687,7 @@ def testElasticConnsNoSseStarvation(): Void = {
         writeTimeoutMs: 5000,
         maxHeaderBytes: cfg0.maxHeaderBytes,
         maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096i64,
+        maxBodyBytes: 4096,
         maxRequestsPerConn: 10,
         shutdownGraceMs: 1000,
     };
@@ -1711,7 +1711,7 @@ def testElasticConnsNoSseStarvation(): Void = {
         i <- @i + 1
     };
     let waitStart = monotonicMs();
-    while (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000i64) {
+    while (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000) {
         sleepMs(5)
     };
     assertTrue("elastic_4_sse_active", atomicLoad(activeSse) == 4);
@@ -1736,7 +1736,7 @@ def testElasticConnsNoSseStarvation(): Void = {
     let fastResp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
     let elapsed = monotonicMs() - t0;
     assertTrue("elastic_fast_200", strContains(fastResp, "HTTP/1.1 200 OK") && strContains(fastResp, "fast-ok"));
-    assertTrue("elastic_fast_no_starvation", elapsed < 500i64);
+    assertTrue("elastic_fast_no_starvation", elapsed < 500);
 
     // Release SSE and close client sockets cleanly.
     atomicStore(releaseSse, 1);
@@ -1827,7 +1827,7 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
         writeTimeoutMs: 5000,
         maxHeaderBytes: cfg0.maxHeaderBytes,
         maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096i64,
+        maxBodyBytes: 4096,
         maxRequestsPerConn: 20,
         shutdownGraceMs: 2000,
     };
@@ -1856,7 +1856,7 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
     };
     let sseConns = fiberWaitAll(@sseOpeners);
     let sseWait0 = monotonicMs();
-    while (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000i64) {
+    while (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000) {
         sleepMs(5)
     };
     assertTrue("fiber_24_sse_active", atomicLoad(activeSse) == sseCount);
@@ -1896,7 +1896,7 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
     };
     let wsConns = fiberWaitAll(@wsOpeners);
     let wsWait0 = monotonicMs();
-    while (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000i64) {
+    while (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000) {
         sleepMs(5)
     };
     assertTrue("fiber_24_ws_active", atomicLoad(activeWs) == wsCount);
@@ -1929,7 +1929,7 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
             },
         }
     };
-    assertTrue("fiber_burst_no_starvation", burstDt < 3000i64);
+    assertTrue("fiber_burst_no_starvation", burstDt < 3000);
 
     // 5. Issue Keep-Alive request #2 on all 32 persistent connections concurrently, then close
     let ka2Fibers: Cell (List (Fiber Bool)) = cell Nil;
@@ -2047,7 +2047,7 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
         writeTimeoutMs: 5000,
         maxHeaderBytes: cfg0.maxHeaderBytes,
         maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096i64,
+        maxBodyBytes: 4096,
         maxRequestsPerConn: 10,
         shutdownGraceMs: 40,
     };
@@ -2067,10 +2067,10 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
         "fiber_ws_cancel_timedout",
         match shutCancel { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
     );
-    assertTrue("fiber_ws_cancel_bounded_deadline", shutDt < 250i64);
+    assertTrue("fiber_ws_cancel_bounded_deadline", shutDt < 250);
     let reapWait0 = monotonicMs();
     let reaped = cell false;
-    while (!@reaped && monotonicMs() - reapWait0 < 1500i64) {
+    while (!@reaped && monotonicMs() - reapWait0 < 1500) {
         match chanTryRecv(srvCancel.reapDoneChan) {
             Some(_) -> reaped <- true,
             None -> sleepMs(5),
@@ -2206,7 +2206,7 @@ def testFiberBodyStreamFairnessAndSseCancel(): Void = {
         writeTimeoutMs: 5000,
         maxHeaderBytes: cfg0.maxHeaderBytes,
         maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096i64,
+        maxBodyBytes: 4096,
         maxRequestsPerConn: 10,
         shutdownGraceMs: 40,
     };
@@ -2240,7 +2240,7 @@ def testFiberBodyStreamFairnessAndSseCancel(): Void = {
     };
     let _ = tcpWrite(sseSock, "GET /sse-stuck HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     let waitOpen0 = monotonicMs();
-    while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500i64) {
+    while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500) {
         sleepMs(5)
     };
     assertTrue("w1_sse_stuck_opened", atomicLoad(sseOpenCount) == 1);
@@ -2255,10 +2255,10 @@ def testFiberBodyStreamFairnessAndSseCancel(): Void = {
         "w1_sse_cancel_timedout",
         match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
     );
-    assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250i64);
+    assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250);
     let reapWait0 = monotonicMs();
     let reaped = cell false;
-    while (!@reaped && monotonicMs() - reapWait0 < 1500i64) {
+    while (!@reaped && monotonicMs() - reapWait0 < 1500) {
         match chanTryRecv(srv.reapDoneChan) {
             Some(_) -> reaped <- true,
             None -> sleepMs(5),

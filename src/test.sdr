@@ -168,7 +168,7 @@ pub def (Service svc Request Response) => testSend(client: TestClient svc, req: 
     materializeResponse(resp)
 }
 
-pub instance (Service svc Request Response) => Service (TestClient svc) Request TestResponse {
+instance (Service svc Request Response) => Service (TestClient svc) Request TestResponse {
     def call(client, req) = testSend(client, req)
 }
 

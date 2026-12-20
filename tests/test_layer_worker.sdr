@@ -91,7 +91,7 @@ def testCorsAndRequestId(): Void = {
 
     // Deterministic UUID v7 generator produces strictly increasing monotonic IDs
     let detRouter = routerLayer(
-        uuidV7RequestIdLayerDeterministic(42i64, 1735689600000i64),
+        uuidV7RequestIdLayerDeterministic(42, 1735689600000),
         r0,
     );
     let detClient = testClient(detRouter);
@@ -292,7 +292,7 @@ def testWorkerAdapter(): Void = {
         get("/worker/file", () -> Response {
             status: 200,
             headers: headersEmpty(),
-            body: BodyFile { path: "/etc/hosts", offset: 0i64, length: 10i64 },
+            body: BodyFile { path: "/etc/hosts", offset: 0, length: 10 },
         }),
     ]) {
         Ok(r) -> r,
@@ -320,7 +320,7 @@ def testWorkerAdapter(): Void = {
     let fileResp = Response {
         status: 200,
         headers: headersEmpty(),
-        body: BodyFile { path: "/tmp/a", offset: 0i64, length: 5i64 },
+        body: BodyFile { path: "/tmp/a", offset: 0, length: 5 },
     };
     assertTrue("wf_file_err", match toWorkerResponse(fileResp) { Err(WorkerUnsupportedBody(_)) -> true, _ -> false });
     let upgResp = Response {

@@ -154,7 +154,7 @@ def applyCorsHeaders(cfg: CorsLayer, resp: Response): Response = {
     }
 }
 
-pub instance Layer CorsLayer s {
+instance Layer CorsLayer s {
     def applyLayer(cfg: CorsLayer, next) = (req: Request, st) -> {
         let isPreflight = req.parts.method == Options
             && headersHas(req.parts.headers, "origin")
@@ -220,7 +220,7 @@ pub def applyRequestIdHeader(
     responseSetHeader(resp, hdrName, reqId)
 }
 
-pub instance Layer RequestIdLayer s {
+instance Layer RequestIdLayer s {
     def applyLayer(cfg: RequestIdLayer, next) = (req: Request, st) ->
         applyRequestIdHeader(
             cfg.headerName,
@@ -769,7 +769,7 @@ def processGzipOnce(
         }
     }
 
-pub instance Layer GzipLayer s {
+instance Layer GzipLayer s {
     def applyLayer(cfg: GzipLayer, next) = (req: Request, st) -> {
         let clientAccepts = match headersGet(req.parts.headers, "accept-encoding") {
             Some(ae) -> acceptsGzip(ae),
@@ -863,7 +863,7 @@ pub def bearerAuthLayerWithRealm(realm: String, secret: String): BearerAuthLayer
 def unauthorizedChallenge(realm: String, msg: String): Response =
     responseSetHeader(intoResponse(Unauthorized(msg)), "www-authenticate", "Bearer realm=\"" + realm + "\"")
 
-pub instance Layer BearerAuthLayer s {
+instance Layer BearerAuthLayer s {
     def applyLayer(cfg: BearerAuthLayer, next) = (req: Request, st) ->
         match headersGet(req.parts.headers, "authorization") {
             None -> unauthorizedChallenge(cfg.realm, "missing Authorization header"),
@@ -916,7 +916,7 @@ pub def formatAccessLog(req: Request, resp: Response): String = {
         + reqIdPart
 }
 
-pub instance Layer LoggerLayer s {
+instance Layer LoggerLayer s {
     def applyLayer(cfg: LoggerLayer, next) = (req: Request, st) -> {
         let resp: Response = next(req, st);
         match cfg {
@@ -937,7 +937,7 @@ pub data CallbackLoggerLayer {
 /// Construct a `CallbackLoggerLayer` forwarding formatted log lines to `sink`.
 pub def loggerLayer(sink: (String) -> Void): CallbackLoggerLayer = CallbackLoggerLayer { sink: sink }
 
-pub instance Layer CallbackLoggerLayer s {
+instance Layer CallbackLoggerLayer s {
     def applyLayer(cfg: CallbackLoggerLayer, next) = (req: Request, st) -> {
         let resp: Response = next(req, st);
         cfg.sink(formatAccessLog(req, resp));

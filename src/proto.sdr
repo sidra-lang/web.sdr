@@ -16,12 +16,12 @@ pub data ProtoError {
 }
 
 /// RFC 9112 §3.2 request-target classification.
-pub data TargetForm : Eq {
+pub data TargetForm {
     OriginForm,
     AbsoluteForm,
     AuthorityForm,
     AsteriskForm,
-}
+} : Eq
 
 /// Parsed HTTP/1.1 request line (`METHOD target HTTP/1.x`).
 pub data ParsedRequestLine {
@@ -688,7 +688,7 @@ pub verified def parseContentLengthStrict(raw: String): Result Int64 ProtoError
         let acc = cell intToI64(0);
         let i = cell 0;
         let ok = cell true;
-        let maxDiv10 = 922337203685477580i64;
+        let maxDiv10 = 922337203685477580;
         while (@i < n)
             invariant 0 <= @i && @i <= n
             invariant @ acc >= intToI64(0)
@@ -1103,7 +1103,7 @@ pub verified def parseChunkSizeLine(line: String, maxChunkBytes: Int64): Result 
                     let acc = cell intToI64(0);
                     let i = cell 0;
                     let ok = cell true;
-                    let maxDiv16 = 576460752303423487i64;
+                    let maxDiv16 = 576460752303423487;
                     while (@i < hn)
                         invariant 0 <= @i && @i <= hn
                         invariant @ acc >= intToI64(0)
