@@ -12,7 +12,7 @@
 
 use std.list.{listRev}
 use std.str.{intToStr, i64ToStr, parseInt64, strContains, strJoin, strStartsWith}
-use std.sync.{AtomicInt, atomicNew, atomicAdd}
+use std.conc.{AtomicInt, atomicNew, atomicAdd}
 use compress.{Bytes as CompBytes, MkBytes as CompMkBytes, bytesFromString, gzipCompressLevel}
 use crypto.{hmacSha256Hex, constantTimeEq, base64UrlEncodeNoPad, base64UrlDecode}
 use web.core.{

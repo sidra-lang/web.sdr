@@ -3,7 +3,7 @@
 
 use std.codec.{DecodeErr}
 use std.str.{intToStr, strContains}
-use std.task.{parMap}
+use std.conc.{parMap}
 use web.core.{
     Method, Get, Post, Put, Delete, Head,
     Headers, RequestParts, Request, Response, ResponseBody,

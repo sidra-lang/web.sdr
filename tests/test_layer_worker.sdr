@@ -1,7 +1,7 @@
 /// Tests for `web.layer`, `web.request_id` (UUID v7), and `web.worker` (`cloudflare.sdr`).
 
 use std.str.{intToStr, strContains, strStartsWith}
-use std.sync.{MVar, mvarNew, mvarTake, mvarPut}
+use std.conc.{MVar, mvarNew, mvarTake, mvarPut}
 use compress.{MkBytes as CompMkBytes, gzipDecompress, bytesToString}
 use cloudflare.worker.{Get as CfGet, Request as CfRequest}
 use web.core.{
