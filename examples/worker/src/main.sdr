@@ -17,14 +17,14 @@ use web.worker.{
     workerStreamCancel as coreWorkerStreamCancel,
 }
 
-pub data GreetReq : FromJson {
+pub data GreetReq {
     name: String,
-}
+} : FromJson
 
-pub data GreetResp : ToJson {
+pub data GreetResp {
     message: String,
     target: String,
-}
+} : ToJson
 
 def helloHandler(Path(who): Path String): Json GreetResp =
     Json(GreetResp { message: "hello, " + who, target: "worker" })
@@ -66,7 +66,7 @@ def sseHandler(): Response = {
 def unsupportedFileHandler(): Response = Response {
     status: 200,
     headers: responseText(200, "").headers,
-    body: BodyFile { path: "/etc/hosts", offset: intToI64(0), length: intToI64(10) },
+    body: BodyFile { path: "/etc/hosts", offset: 0, length: 10 },
 }
 
 // Singleton Worker router instance: built once per isolate so the monotonic

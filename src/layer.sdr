@@ -11,7 +11,7 @@
 /// - `LoggerLayer`: structured access logging (stdout or `Send`-safe sink)
 
 use std.list.{listRev}
-use std.str.{intToStr, i64ToStr, parseInt64, strContains, strJoin, strStartsWith}
+use std.str.{intToStr, parseInt, strContains, strJoin, strStartsWith}
 use std.conc.{AtomicInt, atomicNew, atomicAdd}
 use compress.{Bytes as CompBytes, MkBytes as CompMkBytes, bytesFromString, gzipCompressLevel}
 use crypto.{hmacSha256Hex, constantTimeEq, base64UrlEncodeNoPad, base64UrlDecode}
@@ -75,7 +75,7 @@ def appendVary(resp: Response, token: String): Response = {
     } else {
         let allLines = headersGetAll(resp.headers, "vary");
         let tokensRev: Cell (List String) = cell Nil;
-        let hasStar = cellNew(tokTrim == "*");
+        let hasStar = cell (tokTrim == "*");
         let curLine = cell allLines;
         while (match @curLine { Nil -> false, Cons(_, _) -> true }) {
             match @curLine {
@@ -499,7 +499,7 @@ data GzipRangeResult {
 def parseGzipByteRange(hdr: String, totalSize: Int64): GzipRangeResult = {
     let trimmed = trimOws(hdr);
     let nAll = strLen(trimmed);
-    let eq = cellNew(-1);
+    let eq = cell -1;
     let ei = cell 0;
     while (@ei < nAll && @eq < 0) {
         if (strByteAt(trimmed, @ei) == 61) { eq <- @ei } else ();
@@ -511,12 +511,12 @@ def parseGzipByteRange(hdr: String, totalSize: Int64): GzipRangeResult = {
         let unit = asciiLower(trimOws(strSlice(trimmed, 0, @eq)));
         if (unit != "bytes") {
             GzipRangeIgnore
-        } else if (totalSize <= intToI64(0)) {
+        } else if (totalSize <= 0) {
             GzipRangeUnsatisfiable
         } else {
             let spec = trimOws(strSlice(trimmed, @eq + 1, nAll));
             let n = strLen(spec);
-            let comma = cellNew(-1);
+            let comma = cell -1;
             let ci = cell 0;
             while (@ci < n && @comma < 0) {
                 if (strByteAt(spec, @ci) == 44) { comma <- @ci } else ();
@@ -525,7 +525,7 @@ def parseGzipByteRange(hdr: String, totalSize: Int64): GzipRangeResult = {
             if (@comma >= 0) {
                 GzipRangeIgnore
             } else {
-                let dash = cellNew(-1);
+                let dash = cell -1;
                 let i = cell 0;
                 while (@i < n && @dash < 0) {
                     if (strByteAt(spec, @i) == 45) { dash <- @i } else ();
@@ -538,23 +538,23 @@ def parseGzipByteRange(hdr: String, totalSize: Int64): GzipRangeResult = {
                     let startStr = trimOws(strSlice(spec, 0, d));
                     let endStr = trimOws(strSlice(spec, d + 1, n));
                     if (strLen(startStr) == 0) {
-                        match parseInt64(endStr) {
-                            Ok(suffix) if (suffix > intToI64(0)) -> {
-                                let s = if (suffix >= totalSize) intToI64(0) else totalSize - suffix;
-                                GzipRangeMatched { start: s, endInc: totalSize - intToI64(1) }
+                        match parseInt(endStr) {
+                            Ok(suffix) if (suffix > 0) -> {
+                                let s = if (suffix >= totalSize) 0 else totalSize - suffix;
+                                GzipRangeMatched { start: s, endInc: totalSize - 1 }
                             },
                             Ok(_) -> GzipRangeUnsatisfiable,
                             Err(_) -> GzipRangeIgnore,
                         }
                     } else {
-                        match parseInt64(startStr) {
-                            Ok(s) if (s >= intToI64(0) && s < totalSize) ->
+                        match parseInt(startStr) {
+                            Ok(s) if (s >= 0 && s < totalSize) ->
                                 if (strLen(endStr) == 0) {
-                                    GzipRangeMatched { start: s, endInc: totalSize - intToI64(1) }
+                                    GzipRangeMatched { start: s, endInc: totalSize - 1 }
                                 } else {
-                                    match parseInt64(endStr) {
+                                    match parseInt(endStr) {
                                         Ok(e) if (e >= s) -> {
-                                            let clamped = if (e >= totalSize) totalSize - intToI64(1) else e;
+                                            let clamped = if (e >= totalSize) totalSize - 1 else e;
                                             GzipRangeMatched { start: s, endInc: clamped }
                                         },
                                         Ok(_) -> GzipRangeUnsatisfiable,
@@ -590,8 +590,8 @@ def gzipIfRangeAllowsPartial(reqHdrs: Headers, respEtagOpt: Option String): Bool
     }
 
 def sliceImmBytesRange(bs: ImmArray Int, start: Int64, partLen: Int64): ImmArray Int = {
-    let sInt = i64ToInt(start);
-    let pInt = i64ToInt(partLen);
+    let sInt = start;
+    let pInt = partLen;
     let out = arrayNew(pInt, 0);
     let i = cell 0;
     while (@i < pInt) {
@@ -607,7 +607,7 @@ def applyLocalRangeOnBytes(
     rangeHdr: String,
     fallbackResp: Response,
 ): Response = {
-    let totalSz = intToI64(immArrayLen(bs));
+    let totalSz = immArrayLen(bs);
     match parseGzipByteRange(rangeHdr, totalSz) {
         GzipRangeIgnore -> fallbackResp,
         GzipRangeUnsatisfiable -> Response {
@@ -615,17 +615,17 @@ def applyLocalRangeOnBytes(
             headers: headersSet(
                 headersRemove(baseHdrs, "content-length"),
                 "content-range",
-                "bytes */" + i64ToStr(totalSz),
+                "bytes */" + intToStr(totalSz),
             ),
             body: BodyEmpty,
         },
         GzipRangeMatched { start, endInc } -> {
-            let partLen = endInc - start + intToI64(1);
-            let cr = "bytes " + i64ToStr(start) + "-" + i64ToStr(endInc) + "/" + i64ToStr(totalSz);
+            let partLen = endInc - start + 1;
+            let cr = "bytes " + intToStr(start) + "-" + intToStr(endInc) + "/" + intToStr(totalSz);
             let h206 = headersSet(
                 headersSet(baseHdrs, "content-range", cr),
                 "content-length",
-                i64ToStr(partLen),
+                intToStr(partLen),
             );
             Response {
                 status: 206,
@@ -657,7 +657,7 @@ def tryApplyLocalRange(req: Request, respBase: Response, fallbackResp: Response)
                 BodyBytes(bs) -> applyLocalRangeOnBytes(respBase.headers, bs, rangeHdr, fallbackResp),
                 BodyText(s) -> applyLocalRangeOnBytes(respBase.headers, stringToImmBytes(s), rangeHdr, fallbackResp),
                 BodyEmpty ->
-                    match parseGzipByteRange(rangeHdr, intToI64(0)) {
+                    match parseGzipByteRange(rangeHdr, 0) {
                         GzipRangeIgnore -> fallbackResp,
                         GzipRangeUnsatisfiable -> Response {
                             status: 416,
@@ -812,7 +812,7 @@ pub def signBearerToken(secret: String, subject: String): String = {
 /// returning `Ok(subject)` on valid signature or `Err(reason)` otherwise.
 pub def verifyBearerToken(secret: String, token: String): Result String String = {
     let n = strLen(token);
-    let dot = cellNew(-1);
+    let dot = cell -1;
     let i = cell 0;
     while (@i < n && @dot < 0) {
         if (strByteAt(token, @i) == 46) {

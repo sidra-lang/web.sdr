@@ -10,7 +10,6 @@
 /// - Pull-based `ReadableStream` bridge (`bodyEncoding: "stream"`, `streamId` + `workerStreamPull` / `workerStreamCancel`)
 /// - Explicit `WorkerError` / error wire payload for unsupported `BodyFile` and `BodyUpgrade`
 
-use std.buf.{bufNew, bufPushStr, bufToString}
 use std.codec.{Value, VNull, VBool, VInt, VStr, VArr, VObj}
 use std.list.{listRev}
 use std.str.{intToStr}
@@ -293,14 +292,14 @@ pub def encodeWorkerWireResponse(method: Method, rawResp: Response): Result Stri
             let useNull = isBodylessStatus(resp.status) || method == Head;
             let payload = if (useNull) {
                 VObj([
-                    ("status", VInt(intToI64(resp.status))),
+                    ("status", VInt(resp.status)),
                     ("headers", headersToJsonPairs(resp.headers)),
                     ("bodyEncoding", VStr("null")),
                     ("body", VNull),
                 ])
             } else {
                 VObj([
-                    ("status", VInt(intToI64(resp.status))),
+                    ("status", VInt(resp.status)),
                     ("headers", headersToJsonPairs(resp.headers)),
                     ("bodyEncoding", VStr("utf8")),
                     ("body", VStr("")),
@@ -311,7 +310,7 @@ pub def encodeWorkerWireResponse(method: Method, rawResp: Response): Result Stri
         BodyText(s) -> {
             let hdrs = headersSet(resp.headers, "content-length", intToStr(strLen(s)));
             let payload = VObj([
-                ("status", VInt(intToI64(resp.status))),
+                ("status", VInt(resp.status)),
                 ("headers", headersToJsonPairs(hdrs)),
                 ("bodyEncoding", VStr("utf8")),
                 ("body", VStr(s)),
@@ -323,7 +322,7 @@ pub def encodeWorkerWireResponse(method: Method, rawResp: Response): Result Stri
             let hdrs = headersSet(resp.headers, "content-length", intToStr(byteLen));
             let b64 = base64EncodeBytes(immBytesToCryptoBytes(bs));
             let payload = VObj([
-                ("status", VInt(intToI64(resp.status))),
+                ("status", VInt(resp.status)),
                 ("headers", headersToJsonPairs(hdrs)),
                 ("bodyEncoding", VStr("base64")),
                 ("body", VStr(b64)),
@@ -333,10 +332,10 @@ pub def encodeWorkerWireResponse(method: Method, rawResp: Response): Result Stri
         BodyStream { nextChunk } -> {
             let sid = registerWorkerStream(nextChunk);
             let payload = VObj([
-                ("status", VInt(intToI64(resp.status))),
+                ("status", VInt(resp.status)),
                 ("headers", headersToJsonPairs(resp.headers)),
                 ("bodyEncoding", VStr("stream")),
-                ("streamId", VInt(intToI64(sid))),
+                ("streamId", VInt(sid)),
             ]);
             Ok(jsonStringify(payload))
         },

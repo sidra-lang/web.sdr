@@ -4,7 +4,7 @@
 /// with microsecond latency and full concurrency safety — zero sockets, zero ports.
 /// `TestClient svc` itself implements `Service (TestClient svc) Request TestResponse`.
 
-use std.buf.{bufNew, bufPushStr, bufToString}
+use std.bytes.{bytesNew, bytesPushStr, bytesToString}
 use std.codec.{DecodeErr}
 use web.core.{
     Method, Get, Post, Put, Patch, Delete, Head, Options,
@@ -49,7 +49,7 @@ pub def testClientWithHeader(client: TestClient svc, name: String, value: String
 
 def splitTargetPathQuery(target: String): (String, String) = {
     let n = strLen(target);
-    let q = cellNew(-1);
+    let q = cell -1;
     let i = cell 0;
     while (@i < n && @q < 0) {
         if (strByteAt(target, @i) == 63) {
@@ -120,15 +120,15 @@ def materializeResponse(resp: Response): TestResponse = match resp.body {
         raw: resp,
     },
     BodyStream { nextChunk } -> {
-        let out = bufNew();
+        let out = bytesNew();
         let done = cell false;
         while (!@done) {
             match nextChunk() {
-                Some(chunk) -> bufPushStr(out, chunk),
+                Some(chunk) -> bytesPushStr(out, chunk),
                 None -> done <- true,
             }
         };
-        let collected = bufToString(out);
+        let collected = bytesToString(out);
         TestResponse {
             status: resp.status,
             headers: resp.headers,

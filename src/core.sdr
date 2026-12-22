@@ -15,11 +15,11 @@
 ///   5. `Service svc req resp | svc -> req resp`
 /// - Declarative `Route s` ADT tree compiled into an immutable `Send` Radix Trie `Router s`.
 
-use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
+use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj, DecodeErr, makeErr, formatErr}
 use std.generic.{Unit, Prod, Sum, InL, InR, Field, Ctor, withField, fieldName, withCtor, ctorName}
 use std.list.{listAppend, listLen, listRev}
-use std.str.{intToStr, i64ToStr, parseInt, parseInt64, strStartsWith, strJoin}
+use std.str.{intToStr, parseInt, strStartsWith, strJoin}
 use json.{parse as jsonParse, stringify as jsonStringify, stringifyPretty as jsonStringifyPretty}
 use web.path.{percentDecode, formDecode, splitPathSegments}
 use web.proto.{asciiLower, trimOws}
@@ -540,15 +540,15 @@ pub def sseData(payload: String): String = {
     if (n == 0) {
         "data: \n\n"
     } else {
-        let out = bufNew();
+        let out = bytesNew();
         let lineStart = cell 0;
         let i = cell 0;
         while (@i < n) {
             let b = strByteAt(payload, @i);
             if (b == 13 || b == 10) {
-                bufPushStr(out, "data: ");
-                bufPushStr(out, strSlice(payload, @lineStart, @i));
-                bufPushByte(out, 10);
+                bytesPushStr(out, "data: ");
+                bytesPushStr(out, strSlice(payload, @lineStart, @i));
+                bytesPushByte(out, 10);
                 if (b == 13 && @i + 1 < n && strByteAt(payload, @i + 1) == 10) {
                     i <- @i + 2
                 } else {
@@ -559,25 +559,25 @@ pub def sseData(payload: String): String = {
                 i <- @i + 1
             }
         };
-        bufPushStr(out, "data: ");
-        bufPushStr(out, strSlice(payload, @lineStart, n));
-        bufPushStr(out, "\n\n");
-        bufToString(out)
+        bytesPushStr(out, "data: ");
+        bytesPushStr(out, strSlice(payload, @lineStart, n));
+        bytesPushStr(out, "\n\n");
+        bytesToString(out)
     }
 }
 
 def sanitizeSseSingleLine(s: String): String = {
     let n = strLen(s);
-    let out = bufNew();
+    let out = bytesNew();
     let i = cell 0;
     while (@i < n) {
         let b = strByteAt(s, @i);
         if (b != 13 && b != 10 && b != 0) {
-            bufPushByte(out, b)
+            bytesPushByte(out, b)
         } else ();
         i <- @i + 1
     };
-    bufToString(out)
+    bytesToString(out)
 }
 
 /// Format a named Server-Sent Events frame (`event: <single-line-name>\n` + multiline `data:` lines).
@@ -748,7 +748,7 @@ instance FromJson Int {
 instance FromJson Float {
     def fromJson(v) = match v {
         VFloat(f) -> Ok(f),
-        VInt(n) -> Ok(i64ToFloat(n)),
+        VInt(n) -> Ok(intToFloat(n)),
         _ -> Err(makeErr("$", "expected number")),
     }
 }
@@ -1215,13 +1215,13 @@ pub def stringToImmBytes(s: String): ImmArray Int = {
 /// Convert an `ImmArray Int` of bytes (`0..255`) into a `String`.
 pub def immBytesToString(bs: ImmArray Int): String = {
     let n = immArrayLen(bs);
-    let out = bufNew();
+    let out = bytesNew();
     let i = cell 0;
     while (@i < n) {
-        bufPushByte(out, immArrayGet(bs, @i) & 255);
+        bytesPushByte(out, immArrayGet(bs, @i) & 255);
         i <- @i + 1
     };
-    bufToString(out)
+    bytesToString(out)
 }
 
 // --- Concept 1A & 1B: FromRequestParts (non-body) & FromRequest (body-consuming) ---
@@ -1440,7 +1440,7 @@ pub def decodeTextBytesStrict(bs: ImmArray Int): Result String ApiError =
         Err(BadRequest("invalid UTF-8 byte sequence in text/JSON body"))
     } else {
         let n = immArrayLen(bs);
-        let out = bufNew();
+        let out = bytesNew();
         let i = cell 0;
         let hasNul = cell false;
         while (@i < n && !@hasNul) {
@@ -1448,12 +1448,12 @@ pub def decodeTextBytesStrict(bs: ImmArray Int): Result String ApiError =
             if (b == 0) {
                 hasNul <- true
             } else {
-                bufPushByte(out, b);
+                bytesPushByte(out, b);
                 i <- @i + 1
             }
         };
         if (@hasNul) Err(BadRequest("NUL byte (0x00) not allowed in UTF-8 text/JSON body"))
-        else Ok(bufToString(out))
+        else Ok(bytesToString(out))
     }
 
 instance FromRequest s Text {
@@ -1519,7 +1519,7 @@ instance IntoResponse ApiError {
     def intoResponse(err) = {
         let status = apiErrorStatus(err);
         let msg = apiErrorMessage(err);
-        let payload = VObj([("error", VStr(msg)), ("status", VInt(intToI64(status)))]);
+        let payload = VObj([("error", VStr(msg)), ("status", VInt(status))]);
         responseJsonRaw(status, jsonStringify(payload))
     }
 }
@@ -2349,7 +2349,7 @@ pub def stripHeadBody(resp: Response): Response = {
             BodyText(s) -> headersSet(headersRemove(resp.headers, "transfer-encoding"), "content-length", intToStr(strLen(s))),
             BodyBytes(bs) -> headersSet(headersRemove(resp.headers, "transfer-encoding"), "content-length", intToStr(immArrayLen(bs))),
             BodyFile { path: _, offset: _, length } ->
-                if (length >= intToI64(0)) headersSet(headersRemove(resp.headers, "transfer-encoding"), "content-length", i64ToStr(length))
+                if (length >= 0) headersSet(headersRemove(resp.headers, "transfer-encoding"), "content-length", intToStr(length))
                 else resp.headers,
             BodyStream { nextChunk: _ } -> headersRemove(resp.headers, "transfer-encoding"),
             BodyUpgrade { acceptKey: _, protocol: _, onUpgrade: _ } -> resp.headers,

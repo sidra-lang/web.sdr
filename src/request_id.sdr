@@ -20,7 +20,7 @@ def nextMonotonicV7(mu: MVar (Int64, Int, Rng), tsMs: Int64): String = {
     } else if (lastSeq < 4095) {
         (lastMs, lastSeq + 1, rng0)
     } else {
-        (lastMs + intToI64(1), 0, rng0)
+        (lastMs + 1, 0, rng0)
     };
     let (randB, rng2) = nextI64(rng1);
     mvarPut(mu, (ms, seq, rng2));
@@ -45,7 +45,7 @@ pub data UuidV7RequestIdLayer {
 pub def uuidV7RequestIdLayer(): UuidV7RequestIdLayer = UuidV7Live {
     headerName: "x-request-id",
     fallbackMu: mvarNew((
-        intToI64(0),
+        0,
         0,
         if (supportsDefaultEntropy()) fromEntropy() else fromSeed(0x5745425F5637),
     )),
@@ -58,7 +58,7 @@ pub def uuidV7RequestIdLayerDeterministic(seed: Int64, fixedTsMs: Int64): UuidV7
     UuidV7FixedClock {
         headerName: "x-request-id",
         fixedTsMs: fixedTsMs,
-        mu: mvarNew((intToI64(0), 0, fromSeed(seed))),
+        mu: mvarNew((0, 0, fromSeed(seed))),
     }
 
 instance Layer UuidV7RequestIdLayer s {

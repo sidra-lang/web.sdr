@@ -11,8 +11,7 @@
 /// - Read timeout handling
 /// - Graceful shutdown (`stopServer`)
 
-use std.buf.{bufNew, bufPushByte, bufToString}
-use std.bytes.{bytesNew, bytesPushByte}
+use std.bytes.{bytesNew, bytesPushByte, bytesToString as stdBytesToString, bytesZeroed, bytesGet, bytesSet}
 use std.str.{intToStr, strContains}
 use std.conc.{
     AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
@@ -21,7 +20,7 @@ use std.conc.{
     spawn,
 }
 use sys.fs.{mkdirAll, writeFile, writeFileBytes, removeDirAll, removeFile}
-use sys.net.{TcpStream, tcpConnect, tcpWrite, tcpWritePtr, tcpReadPtr, tcpSetReadTimeout, tcpClose}
+use sys.net.{TcpStream, tcpConnect, tcpWrite, tcpWriteBytes, tcpReadBytes, tcpSetReadTimeout, tcpClose}
 use sys.proc.{command, run}
 use sys.time.{nowMs, monotonicMs, sleepMs}
 use compress.{MkBytes as CompMkBytes, bytesFromString, gzipCompressLevel, gzipDecompress, bytesToString}
@@ -63,10 +62,10 @@ def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
     let cap = cell 4096;
     let buf = cell arrayNew(4096, 0);
     let len = cell 0;
-    let tmp = ptrAllocBytes(4096);
+    let tmp = bytesZeroed(4096);
     let done = cell false;
     while (!@done) {
-        match tcpReadPtr(stream, tmp, 4096) {
+        match tcpReadBytes(stream, tmp, 4096) {
             Err(_) -> done <- true,
             Ok(n) ->
                 if (n <= 0) {
@@ -91,7 +90,7 @@ def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
                     let base = @len;
                     let i = cell 0;
                     while (@i < n) {
-                        arraySet(dst, base + @i, ptrByteAt(tmp, @i) & 255);
+                        arraySet(dst, base + @i, bytesGet(tmp, @i));
                         i <- @i + 1
                     };
                     len <- base + n
@@ -111,29 +110,29 @@ def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
 
 def immToStr(bs: ImmArray Int): String = {
     let n = immArrayLen(bs);
-    let out = bufNew();
+    let out = bytesNew();
     let i = cell 0;
     while (@i < n) {
-        bufPushByte(out, immArrayGet(bs, @i) & 255);
+        bytesPushByte(out, immArrayGet(bs, @i) & 255);
         i <- @i + 1
     };
-    bufToString(out)
+    stdBytesToString(out)
 }
 
 def immSliceToStr(bs: ImmArray Int, start: Int, endExcl: Int): String = {
-    let out = bufNew();
+    let out = bytesNew();
     let i = cell start;
     while (@i < endExcl) {
-        bufPushByte(out, immArrayGet(bs, @i) & 255);
+        bytesPushByte(out, immArrayGet(bs, @i) & 255);
         i <- @i + 1
     };
-    bufToString(out)
+    stdBytesToString(out)
 }
 
 def findHeaderEndBytes(bs: ImmArray Int): Int = {
     let n = immArrayLen(bs);
     let i = cell 0;
-    let found = cellNew(-1);
+    let found = cell -1;
     while (@i + 3 < n && @found < 0) {
         if (
             immArrayGet(bs, @i) == 13
@@ -164,8 +163,8 @@ def sendRawOnce(port: Int, rawReq: String): ImmArray Int = {
 }
 
 def readOneHttpResponse(stream: TcpStream): String = {
-    let out = bufNew();
-    let tmp = ptrAllocBytes(4096);
+    let out = bytesNew();
+    let tmp = bytesZeroed(4096);
     let done = cell false;
     let accum = cell "";
     while (!@done) {
@@ -178,11 +177,11 @@ def readOneHttpResponse(stream: TcpStream): String = {
             let clKey = "content-length: ";
             let n = strLen(head);
             let kLen = strLen(clKey);
-            let foundCl = cellNew(-1);
+            let foundCl = cell -1;
             let i = cell 0;
             while (@i <= n - kLen && @foundCl < 0) {
                 if (strSlice(head, @i, @i + kLen) == clKey) {
-                    let j = cellNew(@i + kLen);
+                    let j = cell (@i + kLen);
                     let val = cell 0;
                     while (@j < n && strByteAt(head, @j) >= 48 && strByteAt(head, @j) <= 57) {
                         val <- @val * 10 + (strByteAt(head, @j) - 48);
@@ -199,7 +198,7 @@ def readOneHttpResponse(stream: TcpStream): String = {
             } else ()
         } else ();
         if (!@done) {
-            match tcpReadPtr(stream, tmp, 4096) {
+            match tcpReadBytes(stream, tmp, 4096) {
                 Err(_) -> done <- true,
                 Ok(n) ->
                     if (n <= 0) {
@@ -207,10 +206,10 @@ def readOneHttpResponse(stream: TcpStream): String = {
                     } else {
                         let k = cell 0;
                         while (@k < n) {
-                            bufPushByte(out, ptrByteAt(tmp, @k) & 255);
+                            bytesPushByte(out, bytesGet(tmp, @k));
                             k <- @k + 1
                         };
-                        accum <- bufToString(out)
+                        accum <- stdBytesToString(out)
                     },
             }
         } else ()
@@ -225,7 +224,7 @@ def extractHeaderLineValue(rawResp: String, lowerKeyPrefix: String): String = {
     let res = cell "";
     while (@i <= n - pLen && strLen(@res) == 0) {
         if (strSlice(rawResp, @i, @i + pLen) == lowerKeyPrefix) {
-            let j = cellNew(@i + pLen);
+            let j = cell (@i + pLen);
             while (@j < n && strByteAt(rawResp, @j) != 13 && strByteAt(rawResp, @j) != 10) {
                 j <- @j + 1
             };
@@ -243,15 +242,15 @@ def sendRawBytesOnce(port: Int, rawBytes: ImmArray Int): ImmArray Int = {
     };
     let _ = tcpSetReadTimeout(s, 3000);
     let n = immArrayLen(rawBytes);
-    let p = ptrAllocBytes(n);
+    let p = bytesZeroed(n);
     let i = cell 0;
     while (@i < n) {
-        ptrSetByte(p, @i, immArrayGet(rawBytes, @i) & 255);
+        bytesSet(p, @i, immArrayGet(rawBytes, @i) & 255);
         i <- @i + 1
     };
-    match tcpWritePtr(s, p, n) {
+    match tcpWriteBytes(s, p, n) {
         Ok(_) -> (),
-        Err(e) -> panic("tcpWritePtr failed: " + e),
+        Err(e) -> panic("tcpWriteBytes failed: " + e),
     };
     let resp = readAllBytesFromStream(s);
     tcpClose(s);
@@ -268,20 +267,20 @@ def wsWriteRawClientFrame(
     let plen = strLen(payload);
     let hdrLen = if (masked) 6 else 2;
     let total = hdrLen + plen;
-    let p = ptrAllocBytes(total);
+    let p = bytesZeroed(total);
     let b0 = (if (fin) 128 else 0) | (opcode & 15);
     let b1 = (if (masked) 128 else 0) | (plen & 127);
-    ptrSetByte(p, 0, b0);
-    ptrSetByte(p, 1, b1);
+    bytesSet(p, 0, b0);
+    bytesSet(p, 1, b1);
     let m0 = 0x37;
     let m1 = 0xfa;
     let m2 = 0x21;
     let m3 = 0x3d;
     if (masked) {
-        ptrSetByte(p, 2, m0);
-        ptrSetByte(p, 3, m1);
-        ptrSetByte(p, 4, m2);
-        ptrSetByte(p, 5, m3)
+        bytesSet(p, 2, m0);
+        bytesSet(p, 3, m1);
+        bytesSet(p, 4, m2);
+        bytesSet(p, 5, m3)
     } else ();
     let i = cell 0;
     while (@i < plen) {
@@ -296,25 +295,25 @@ def wsWriteRawClientFrame(
         } else {
             raw
         };
-        ptrSetByte(p, hdrLen + idx, outB);
+        bytesSet(p, hdrLen + idx, outB);
         i <- idx + 1
     };
-    match tcpWritePtr(stream, p, total) {
+    match tcpWriteBytes(stream, p, total) {
         Ok(_) -> (),
         Err(e) -> panic("wsWriteRawClientFrame failed: " + e),
     }
 }
 
 def wsReadServerFrameSimple(stream: TcpStream): (Int, String) = {
-    let one = ptrAllocBytes(1);
+    let one = bytesZeroed(1);
     let b0Cell = cell 0;
     let b1Cell = cell 0;
     let got = cell 0;
     while (@got < 2) {
-        match tcpReadPtr(stream, one, 1) {
+        match tcpReadBytes(stream, one, 1) {
             Ok(n) if (n == 1) -> {
-                if (@got == 0) b0Cell <- ptrByteAt(one, 0) & 255
-                else b1Cell <- ptrByteAt(one, 0) & 255;
+                if (@got == 0) b0Cell <- bytesGet(one, 0)
+                else b1Cell <- bytesGet(one, 0);
                 got <- @got + 1
             },
             _ -> panic("EOF reading ws server frame header"),
@@ -324,16 +323,16 @@ def wsReadServerFrameSimple(stream: TcpStream): (Int, String) = {
     let b1 = @b1Cell;
     let opcode = b0 & 15;
     let plen = b1 & 127;
-    let out = bufNew();
+    let out = bytesNew();
     let rem = cell plen;
-    let tmp = ptrAllocBytes(256);
+    let tmp = bytesZeroed(256);
     while (@rem > 0) {
         let want = if (@rem > 256) 256 else @rem;
-        match tcpReadPtr(stream, tmp, want) {
+        match tcpReadBytes(stream, tmp, want) {
             Ok(n) if (n > 0) -> {
                 let i = cell 0;
                 while (@i < n) {
-                    bufPushByte(out, ptrByteAt(tmp, @i) & 255);
+                    bytesPushByte(out, bytesGet(tmp, @i));
                     i <- @i + 1
                 };
                 rem <- @rem - n
@@ -341,7 +340,7 @@ def wsReadServerFrameSimple(stream: TcpStream): (Int, String) = {
             _ -> panic("EOF reading ws server frame payload"),
         }
     };
-    (opcode, bufToString(out))
+    (opcode, stdBytesToString(out))
 }
 
 def wsWriteRawClientBytesFrame(
@@ -354,20 +353,20 @@ def wsWriteRawClientBytesFrame(
     let plen = immArrayLen(payload);
     let hdrLen = if (masked) 6 else 2;
     let total = hdrLen + plen;
-    let p = ptrAllocBytes(total);
+    let p = bytesZeroed(total);
     let b0 = (if (fin) 128 else 0) | (opcode & 15);
     let b1 = (if (masked) 128 else 0) | (plen & 127);
-    ptrSetByte(p, 0, b0);
-    ptrSetByte(p, 1, b1);
+    bytesSet(p, 0, b0);
+    bytesSet(p, 1, b1);
     let m0 = 0x37;
     let m1 = 0xfa;
     let m2 = 0x21;
     let m3 = 0x3d;
     if (masked) {
-        ptrSetByte(p, 2, m0);
-        ptrSetByte(p, 3, m1);
-        ptrSetByte(p, 4, m2);
-        ptrSetByte(p, 5, m3)
+        bytesSet(p, 2, m0);
+        bytesSet(p, 3, m1);
+        bytesSet(p, 4, m2);
+        bytesSet(p, 5, m3)
     } else ();
     let i = cell 0;
     while (@i < plen) {
@@ -382,25 +381,25 @@ def wsWriteRawClientBytesFrame(
         } else {
             raw
         };
-        ptrSetByte(p, hdrLen + idx, outB);
+        bytesSet(p, hdrLen + idx, outB);
         i <- idx + 1
     };
-    match tcpWritePtr(stream, p, total) {
+    match tcpWriteBytes(stream, p, total) {
         Ok(_) -> (),
         Err(e) -> panic("wsWriteRawClientBytesFrame failed: " + e),
     }
 }
 
 def wsReadServerFrameBytes(stream: TcpStream): (Int, ImmArray Int) = {
-    let one = ptrAllocBytes(1);
+    let one = bytesZeroed(1);
     let b0Cell = cell 0;
     let b1Cell = cell 0;
     let got = cell 0;
     while (@got < 2) {
-        match tcpReadPtr(stream, one, 1) {
+        match tcpReadBytes(stream, one, 1) {
             Ok(n) if (n == 1) -> {
-                if (@got == 0) b0Cell <- ptrByteAt(one, 0) & 255
-                else b1Cell <- ptrByteAt(one, 0) & 255;
+                if (@got == 0) b0Cell <- bytesGet(one, 0)
+                else b1Cell <- bytesGet(one, 0);
                 got <- @got + 1
             },
             _ -> panic("EOF reading ws server frame header"),
@@ -410,15 +409,15 @@ def wsReadServerFrameBytes(stream: TcpStream): (Int, ImmArray Int) = {
     let plen = @b1Cell & 127;
     let out = arrayNew(plen, 0);
     let pos = cell 0;
-    let tmp = ptrAllocBytes(256);
+    let tmp = bytesZeroed(256);
     while (@pos < plen) {
         let rem = plen - @pos;
         let want = if (rem > 256) 256 else rem;
-        match tcpReadPtr(stream, tmp, want) {
+        match tcpReadBytes(stream, tmp, want) {
             Ok(n) if (n > 0) -> {
                 let i = cell 0;
                 while (@i < n) {
-                    arraySet(out, @pos, ptrByteAt(tmp, @i) & 255);
+                    arraySet(out, @pos, bytesGet(tmp, @i));
                     pos <- @pos + 1;
                     i <- @i + 1
                 }
@@ -458,7 +457,7 @@ def makeImmBytes(vals: List Int): ImmArray Int = {
 }
 
 def testFullServer(): Void = {
-    let tag = intToStr(i64ToInt(nowMs() & 2147483647));
+    let tag = intToStr(nowMs() & 2147483647);
     let tmpDir = "/tmp/sidra_web_static_" + tag;
     let outsideFile = "/tmp/sidra_web_outside_" + tag + ".txt";
     let _ = mkdirAll(tmpDir);
@@ -488,13 +487,13 @@ def testFullServer(): Void = {
         Ok(_) -> (),
         Err(e) -> panic("writeFile big failed: " + e),
     };
-    let k1Buf = bufNew();
+    let k1Buf = bytesNew();
     let k1i = cell 0;
     while (@k1i < 1024) {
-        bufPushByte(k1Buf, 65 + (@k1i % 26));
+        bytesPushByte(k1Buf, 65 + (@k1i % 26));
         k1i <- @k1i + 1
     };
-    match writeFile(tmpDir + "/k1.txt", bufToString(k1Buf)) {
+    match writeFile(tmpDir + "/k1.txt", stdBytesToString(k1Buf)) {
         Ok(_) -> (),
         Err(e) -> panic("writeFile k1 failed: " + e),
     };
@@ -502,7 +501,7 @@ def testFullServer(): Void = {
     let cntRangeHits = atomicNew(0);
     let cntPlainHits = atomicNew(0);
     let cntUtf8Hits = atomicNew(0);
-    let cntPayload = bufToString(k1Buf);
+    let cntPayload = stdBytesToString(k1Buf);
     let secret = "server-test-secret";
     let baseRouter = match buildRouter((), [
         get("/ping", () -> "pong"),
@@ -1152,15 +1151,15 @@ def testFullServer(): Void = {
     tcpClose(wsNul);
 
     // UTF-8 char-boundary truncation of multi-byte Close reason (3-byte Chinese chars never split)
-    let cnBuf = bufNew();
+    let cnBuf = bytesNew();
     let ci = cell 0;
     while (@ci < 50) {
-        bufPushByte(cnBuf, 0xE4);
-        bufPushByte(cnBuf, 0xBD);
-        bufPushByte(cnBuf, 0xA0);
+        bytesPushByte(cnBuf, 0xE4);
+        bytesPushByte(cnBuf, 0xBD);
+        bytesPushByte(cnBuf, 0xA0);
         ci <- @ci + 1
     };
-    let cnBytes = stringToImmBytes(bufToString(cnBuf));
+    let cnBytes = stringToImmBytes(stdBytesToString(cnBuf));
     let trunc122 = utf8TruncateBytes(cnBytes, 122);
     assertTrue("utf8_trunc_122_to_120", immArrayLen(trunc122) == 120);
     assertTrue("utf8_trunc_valid", isValidUtf8Bytes(trunc122));
@@ -1184,15 +1183,15 @@ def testFullServer(): Void = {
     assertTrue("head_read_nul_400", strContains(headNulResp, "HTTP/1.1 400 Bad Request"));
     assertEq("head_read_nul_empty_body", strSlice(headNulResp, findHeaderEnd(headNulResp), strLen(headNulResp)), "");
 
-    let bigHdrBuf = bufNew();
+    let bigHdrBuf = bytesNew();
     let bhi = cell 0;
     while (@bhi < 20000) {
-        bufPushByte(bigHdrBuf, 97);
+        bytesPushByte(bigHdrBuf, 97);
         bhi <- @bhi + 1
     };
     let head431Resp = immToStr(sendRawOnce(
         port,
-        "HEAD /ping HTTP/1.1\r\nHost: localhost\r\nX-Big: " + bufToString(bigHdrBuf) + "\r\n\r\n",
+        "HEAD /ping HTTP/1.1\r\nHost: localhost\r\nX-Big: " + stdBytesToString(bigHdrBuf) + "\r\n\r\n",
     ));
     assertTrue("head_read_431", strContains(head431Resp, "HTTP/1.1 431 Request Header Fields Too Large"));
     assertEq("head_read_431_empty_body", strSlice(head431Resp, findHeaderEnd(head431Resp), strLen(head431Resp)), "");

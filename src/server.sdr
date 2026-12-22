@@ -18,7 +18,7 @@
 /// - RFC 6455 server-role WebSocket handshake & fragmented frame reassembly (reusing
 ///   `net.ws.wsAcceptKey` and `net.ws.wsSend*`).
 
-use std.buf.{bufNew, bufPushByte, bufPushStr, bufToString}
+use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
 use std.conc.{
     AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
     MVar, mvarNew, mvarTake, mvarPut,
@@ -26,8 +26,8 @@ use std.conc.{
     fiberSpawn, fiberYield,
 }
 use std.list.{listLen, listRev}
-use std.str.{intToStr, i64ToStr, parseInt64, strEndsWith, strStartsWith}
-use sys.ffi.{dlSymDefault, offset64, withStack, ptrToStrOpt}
+use std.str.{intToStr, parseInt, strEndsWith, strStartsWith}
+use sys.ffi.{allocBytes, byteAt, setByte, dlSymDefault, offset64, withStack, ptrToStrOpt}
 use sys.fs.{Mmap, fileExists, isDir, fileSize, fileMtimeMs, mmapLen, mmapByteAt, mmapSliceToString, withMmap}
 use sys.net.{
     TcpListener, TcpStream, ShutdownWrite, ShutdownBoth,
@@ -254,7 +254,7 @@ pub def stopServerGraceful(srv: RunningServer): ShutdownStatus = {
             let grace = if (srv.shutdownGraceMs > 0) srv.shutdownGraceMs else 1000;
             let now = monotonicMs();
             let prevDl = mvarTake(srv.shutdownDeadlineMs);
-            let deadline = if (prevDl > intToI64(0)) prevDl else now + intToI64(grace);
+            let deadline = if (prevDl > 0) prevDl else now + grace;
             mvarPut(srv.shutdownDeadlineMs, deadline);
             triggerShutdown(srv.shutdown);
             let result: Cell (Option ShutdownStatus) = cell None;
@@ -342,28 +342,28 @@ def bufReaderEnsureCap(r: BufReader, extra: Int): Result Void String = {
     let arr = @(r.buf);
     let cap = arrayLen(arr);
     let t = @(r.tail);
-    let neededTail64 = intToI64(t) + intToI64(extra);
-    if (neededTail64 <= intToI64(cap)) {
+    let neededTail64 = t + extra;
+    if (neededTail64 <= cap) {
         Ok(())
     } else {
         bufReaderCompact(r);
         let avail = @(r.tail);
-        let need64 = intToI64(avail) + intToI64(extra);
-        if (need64 <= intToI64(cap)) {
+        let need64 = avail + extra;
+        if (need64 <= cap) {
             Ok(())
         } else if (need64 > maxSafeAllocBytes64()) {
             Err("buffer capacity exceeds 256 MiB limit")
         } else {
-            let newCap64 = cell intToI64(cap);
+            let newCap64 = cell cap;
             while (@newCap64 < need64) {
-                let doubled = @newCap64 * intToI64(2);
+                let doubled = @newCap64 * 2;
                 if (doubled > maxSafeAllocBytes64()) {
                     newCap64 <- maxSafeAllocBytes64()
                 } else {
                     newCap64 <- doubled
                 }
             };
-            let nextArr = arrayNew(i64ToInt(@newCap64), 0);
+            let nextArr = arrayNew(@newCap64, 0);
             let i = cell 0;
             while (@i < avail) {
                 arraySet(nextArr, @i, arrayGet(arr, @i));
@@ -376,7 +376,7 @@ def bufReaderEnsureCap(r: BufReader, extra: Int): Result Void String = {
 }
 
 def (ByteStream s) => bufReaderFill(stream: s, r: BufReader, chunkSize: Int): Result Int String = {
-    let tmp = ptrAllocBytes(chunkSize);
+    let tmp = allocBytes(chunkSize);
     match streamReadPtr(stream, tmp, chunkSize) {
         Err(e) -> Err(e),
         Ok(n) ->
@@ -388,7 +388,7 @@ def (ByteStream s) => bufReaderFill(stream: s, r: BufReader, chunkSize: Int): Re
                 let base = @(r.tail);
                 let i = cell 0;
                 while (@i < n) {
-                    arraySet(arr, base + @i, ptrByteAt(tmp, @i) & 255);
+                    arraySet(arr, base + @i, byteAt(tmp, @i) & 255);
                     i <- @i + 1
                 };
                 r.tail <- base + n;
@@ -423,7 +423,7 @@ def bufReaderValidateAndDecodeHead(r: BufReader, len: Int): Result String ProtoE
         Err(ProtoError { status: 400, message: "invalid header slice bounds" })
     } else {
         let arr = @(r.buf);
-        let out = bufNew();
+        let out = bytesNew();
         let i = cell 0;
         let bad = cell false;
         while (@i < len && !@bad) {
@@ -431,14 +431,14 @@ def bufReaderValidateAndDecodeHead(r: BufReader, len: Int): Result String ProtoE
             if (b == 0 || (b < 32 && b != 9 && b != 10 && b != 13) || b == 127) {
                 bad <- true
             } else {
-                bufPushByte(out, b);
+                bytesPushByte(out, b);
                 i <- @i + 1
             }
         };
         if (@bad) {
             Err(ProtoError { status: 400, message: "invalid NUL or control byte in HTTP header block" })
         } else {
-            let s = bufToString(out);
+            let s = bytesToString(out);
             if (strLen(s) != len) {
                 Err(ProtoError { status: 400, message: "header byte length mismatch after decode" })
             } else {
@@ -467,7 +467,7 @@ def bufReaderFindHeaderEnd(r: BufReader): Int = {
     } else {
         let arr = @(r.buf);
         let i = cell 0;
-        let found = cellNew(-1);
+        let found = cell -1;
         while (@i <= avail - 4 && @found < 0) {
             let p = h + @i;
             if (
@@ -493,7 +493,7 @@ def bufReaderFindCrlf(r: BufReader): Int = {
     } else {
         let arr = @(r.buf);
         let i = cell 0;
-        let found = cellNew(-1);
+        let found = cell -1;
         while (@i <= avail - 2 && @found < 0) {
             let p = h + @i;
             if (arrayGet(arr, p) == 13 && arrayGet(arr, p + 1) == 10) {
@@ -638,43 +638,43 @@ def (ByteStream s) => readCrlfLine(stream: s, reader: BufReader, maxLineBytes: I
 
 /// Pure 64-bit overflow-safe capacity doubling helper clamped to `hardCap` (never overflows 32-bit `Int`).
 pub def nextChunkBufCap(currentCap: Int64, needed: Int64, hardCap: Int64): Option Int64 =
-    if (needed < intToI64(0) || hardCap < intToI64(0) || needed > hardCap) {
+    if (needed < 0 || hardCap < 0 || needed > hardCap) {
         None
     } else if (needed <= currentCap) {
         Some(currentCap)
     } else {
-        let nc = cellNew(if (currentCap > intToI64(0)) currentCap else intToI64(1));
+        let nc = cell if (currentCap > 0) currentCap else 1;
         while (@nc < needed) {
             let cur = @nc;
-            if (cur >= hardCap / intToI64(2)) {
+            if (cur >= hardCap / 2) {
                 nc <- hardCap
             } else {
-                nc <- cur * intToI64(2)
+                nc <- cur * 2
             }
         };
         Some(@nc)
     }
 
 def (ByteStream s) => readChunkedBodyBytes(stream: s, reader: BufReader, maxBodyBytes: Int64): Result(ImmArray Int) ProtoError = {
-    let hardCap64 = if (maxBodyBytes >= intToI64(0) && maxBodyBytes < maxSafeAllocBytes64()) {
+    let hardCap64 = if (maxBodyBytes >= 0 && maxBodyBytes < maxSafeAllocBytes64()) {
         maxBodyBytes
     } else {
         maxSafeAllocBytes64()
     };
     let cap64 = cell 1024;
     let acc = cell arrayNew(1024, 0);
-    let total64 = cell intToI64(0);
+    let total64 = cell 0;
     let finished = cell false;
     let err: Cell (Option ProtoError) = cell None;
     while (!@finished && match @err { None -> true, Some(_) -> false }) {
         let rem64 = hardCap64 - @total64;
-        let budget = if (rem64 < intToI64(0)) intToI64(0) else rem64;
+        let budget = if (rem64 < 0) 0 else rem64;
         match readCrlfLine(stream, reader, 1024) {
             Err(e) -> err <- Some(e),
             Ok(sizeLine) -> match parseChunkSizeLine(sizeLine, budget) {
                 Err(e) -> err <- Some(e),
                 Ok(sz64) ->
-                    if (sz64 == intToI64(0)) {
+                    if (sz64 == 0) {
                         // RFC 9112 §7.1.2: validate every non-empty trailer line with parseHeaderLine
                         let trailerDone = cell false;
                         let trailerCount = cell 0;
@@ -698,7 +698,7 @@ def (ByteStream s) => readChunkedBodyBytes(stream: s, reader: BufReader, maxBody
                     } else if (@total64 > hardCap64 - sz64) {
                         err <- Some(ProtoError { status: 413, message: "chunked request payload exceeds limit" })
                     } else {
-                        let sz = i64ToInt(sz64);
+                        let sz = sz64;
                         match readExactBodyBytes(stream, reader, sz) {
                             Err(e) -> err <- Some(e),
                             Ok(chunk) -> match readExactBodyBytes(stream, reader, 2) {
@@ -715,9 +715,9 @@ def (ByteStream s) => readChunkedBodyBytes(stream: s, reader: BufReader, maxBody
                                                     message: "chunked request payload exceeds buffer limit",
                                                 }),
                                                 Some(nc64) -> {
-                                                    let nextArr = arrayNew(i64ToInt(nc64), 0);
+                                                    let nextArr = arrayNew(nc64, 0);
                                                     let oldArr = @acc;
-                                                    let curLen = i64ToInt(@total64);
+                                                    let curLen = @total64;
                                                     let k = cell 0;
                                                     while (@k < curLen) {
                                                         arraySet(nextArr, @k, arrayGet(oldArr, @k));
@@ -730,7 +730,7 @@ def (ByteStream s) => readChunkedBodyBytes(stream: s, reader: BufReader, maxBody
                                         } else ();
                                         if (match @err { None -> true, Some(_) -> false }) {
                                             let dst = @acc;
-                                            let base = i64ToInt(@total64);
+                                            let base = @total64;
                                             let j = cell 0;
                                             while (@j < sz) {
                                                 arraySet(dst, base + @j, immArrayGet(chunk, @j));
@@ -748,7 +748,7 @@ def (ByteStream s) => readChunkedBodyBytes(stream: s, reader: BufReader, maxBody
     match @err {
         Some(e) -> Err(e),
         None -> {
-            let finalLen = i64ToInt(@total64);
+            let finalLen = @total64;
             let src = @acc;
             let exact = arrayNew(finalLen, 0);
             let i = cell 0;
@@ -877,28 +877,28 @@ def (ByteStream s) => wsSendFrameRaw(stream: s, opcode: Int, payload: ImmArray I
     let plen = immArrayLen(payload);
     let hdrLen = if (plen < 126) 2 else if (plen <= 65535) 4 else 10;
     let total = hdrLen + plen;
-    let p = ptrAllocBytes(total);
-    ptrSetByte(p, 0, 128 | (opcode & 15));
+    let p = allocBytes(total);
+    setByte(p, 0, 128 | (opcode & 15));
     if (plen < 126) {
-        ptrSetByte(p, 1, plen & 127)
+        setByte(p, 1, plen & 127)
     } else if (plen <= 65535) {
-        ptrSetByte(p, 1, 126);
-        ptrSetByte(p, 2, (plen >>> 8) & 255);
-        ptrSetByte(p, 3, plen & 255)
+        setByte(p, 1, 126);
+        setByte(p, 2, (plen >>> 8) & 255);
+        setByte(p, 3, plen & 255)
     } else {
-        ptrSetByte(p, 1, 127);
-        ptrSetByte(p, 2, (plen >>> 56) & 255);
-        ptrSetByte(p, 3, (plen >>> 48) & 255);
-        ptrSetByte(p, 4, (plen >>> 40) & 255);
-        ptrSetByte(p, 5, (plen >>> 32) & 255);
-        ptrSetByte(p, 6, (plen >>> 24) & 255);
-        ptrSetByte(p, 7, (plen >>> 16) & 255);
-        ptrSetByte(p, 8, (plen >>> 8) & 255);
-        ptrSetByte(p, 9, plen & 255)
+        setByte(p, 1, 127);
+        setByte(p, 2, (plen >>> 56) & 255);
+        setByte(p, 3, (plen >>> 48) & 255);
+        setByte(p, 4, (plen >>> 40) & 255);
+        setByte(p, 5, (plen >>> 32) & 255);
+        setByte(p, 6, (plen >>> 24) & 255);
+        setByte(p, 7, (plen >>> 16) & 255);
+        setByte(p, 8, (plen >>> 8) & 255);
+        setByte(p, 9, plen & 255)
     };
     let i = cell 0;
     while (@i < plen) {
-        ptrSetByte(p, hdrLen + @i, immArrayGet(payload, @i) & 255);
+        setByte(p, hdrLen + @i, immArrayGet(payload, @i) & 255);
         i <- @i + 1
     };
     streamWritePtr(stream, p, total)
@@ -943,12 +943,12 @@ def (ByteStream s) => wsSendCloseRaw(stream: s, code: Int, reason: String): Resu
     wsSendCloseBytesRaw(stream, code, stringToImmBytes(reason))
 
 def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool, Int, ImmArray Int)(Int, String) = {
-    let hdr = ptrAllocBytes(2);
+    let hdr = allocBytes(2);
     match streamReadExactPtr(stream, hdr, 2) {
         Err(e) -> Err((1006, e)),
         Ok(_) -> {
-            let b0 = ptrByteAt(hdr, 0) & 255;
-            let b1 = ptrByteAt(hdr, 1) & 255;
+            let b0 = byteAt(hdr, 0) & 255;
+            let b1 = byteAt(hdr, 1) & 255;
             let fin = (b0 & 128) != 0;
             let rsv = b0 & 112;
             let (opcode, masked, len7) = wsDecodeHeader2(b0, b1);
@@ -961,25 +961,25 @@ def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool
                 let lenRes: Result Int (Int, String) = if (len7 < 126) {
                     Ok(len7)
                 } else if (len7 == 126) {
-                    let ext2 = ptrAllocBytes(2);
+                    let ext2 = allocBytes(2);
                     match streamReadExactPtr(stream, ext2, 2) {
                         Err(e) -> Err((1006, e)),
-                        Ok(_) -> Ok(wsDecodeExtendedLen16(ptrByteAt(ext2, 0) & 255, ptrByteAt(ext2, 1) & 255)),
+                        Ok(_) -> Ok(wsDecodeExtendedLen16(byteAt(ext2, 0) & 255, byteAt(ext2, 1) & 255)),
                     }
                 } else {
-                    let ext8 = ptrAllocBytes(8);
+                    let ext8 = allocBytes(8);
                     match streamReadExactPtr(stream, ext8, 8) {
                         Err(e) -> Err((1006, e)),
                         Ok(_) -> {
                             let l64 = wsDecodeExtendedLen64(
-                                ptrByteAt(ext8, 0) & 255,
-                                ptrByteAt(ext8, 1) & 255,
-                                ptrByteAt(ext8, 2) & 255,
-                                ptrByteAt(ext8, 3) & 255,
-                                ptrByteAt(ext8, 4) & 255,
-                                ptrByteAt(ext8, 5) & 255,
-                                ptrByteAt(ext8, 6) & 255,
-                                ptrByteAt(ext8, 7) & 255,
+                                byteAt(ext8, 0) & 255,
+                                byteAt(ext8, 1) & 255,
+                                byteAt(ext8, 2) & 255,
+                                byteAt(ext8, 3) & 255,
+                                byteAt(ext8, 4) & 255,
+                                byteAt(ext8, 5) & 255,
+                                byteAt(ext8, 6) & 255,
+                                byteAt(ext8, 7) & 255,
                             );
                             if (l64 < 0) Err((1009, "WebSocket 64-bit frame length out of range"))
                             else Ok(l64)
@@ -994,17 +994,17 @@ def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool
                         } else if (payloadLen > maxPayload) {
                             Err((1009, "WebSocket frame exceeds maximum message size"))
                         } else {
-                            let maskPtr = ptrAllocBytes(4);
+                            let maskPtr = allocBytes(4);
                             match streamReadExactPtr(stream, maskPtr, 4) {
                                 Err(e) -> Err((1006, e)),
                                 Ok(_) -> {
-                                    let m0 = ptrByteAt(maskPtr, 0) & 255;
-                                    let m1 = ptrByteAt(maskPtr, 1) & 255;
-                                    let m2 = ptrByteAt(maskPtr, 2) & 255;
-                                    let m3 = ptrByteAt(maskPtr, 3) & 255;
+                                    let m0 = byteAt(maskPtr, 0) & 255;
+                                    let m1 = byteAt(maskPtr, 1) & 255;
+                                    let m2 = byteAt(maskPtr, 2) & 255;
+                                    let m3 = byteAt(maskPtr, 3) & 255;
                                     let arr = arrayNew(payloadLen, 0);
                                     if (payloadLen > 0) {
-                                        let payPtr = ptrAllocBytes(payloadLen);
+                                        let payPtr = allocBytes(payloadLen);
                                         match streamReadExactPtr(stream, payPtr, payloadLen) {
                                             Err(e) -> Err((1006, e)),
                                             Ok(_) -> {
@@ -1015,7 +1015,7 @@ def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool
                                                         else if ((idx & 3) == 1) m1
                                                         else if ((idx & 3) == 2) m2
                                                         else m3;
-                                                    arraySet(arr, idx, (ptrByteAt(payPtr, idx) & 255) ^ mk);
+                                                    arraySet(arr, idx, (byteAt(payPtr, idx) & 255) ^ mk);
                                                     i <- idx + 1
                                                 };
                                                 Ok((fin, opcode, arrayFreeze(arr)))
@@ -1193,18 +1193,18 @@ def intToHexLower(n: Int): String =
             rev <- Cons(strByteAt(digits, d), @rev);
             v <- @v >>> 4
         };
-        let out = bufNew();
+        let out = bytesNew();
         let cur = cell @rev;
         while (match @cur { Nil -> false, Cons(_, _) -> true }) {
             match @cur {
                 Nil -> (),
                 Cons(b, rest) -> {
-                    bufPushByte(out, b);
+                    bytesPushByte(out, b);
                     cur <- rest
                 },
             }
         };
-        bufToString(out)
+        bytesToString(out)
     }
 
 def validateOutgoingHeaders(hdrs: Headers): Bool = {
@@ -1230,7 +1230,7 @@ def (ByteStream s) => writeImmBytesChunked(stream: s, bs: ImmArray Int): Result 
         Ok(())
     } else {
         let chunkCap = 16384;
-        let scratch = ptrAllocBytes(chunkCap);
+        let scratch = allocBytes(chunkCap);
         let off = cell 0;
         let err: Cell (Option String) = cell None;
         while (@off < total && match @err { None -> true, Some(_) -> false }) {
@@ -1239,7 +1239,7 @@ def (ByteStream s) => writeImmBytesChunked(stream: s, bs: ImmArray Int): Result 
             let base = @off;
             let i = cell 0;
             while (@i < take) {
-                ptrSetByte(scratch, @i, immArrayGet(bs, base + @i) & 255);
+                setByte(scratch, @i, immArrayGet(bs, base + @i) & 255);
                 i <- @i + 1
             };
             match streamWritePtr(stream, scratch, take) {
@@ -1255,27 +1255,27 @@ def (ByteStream s) => writeImmBytesChunked(stream: s, bs: ImmArray Int): Result 
 }
 
 def formatResponseHead(status: Int, headers: Headers): String = {
-    let out = bufNew();
-    bufPushStr(out, "HTTP/1.1 ");
-    bufPushStr(out, intToStr(status));
-    bufPushStr(out, " ");
-    bufPushStr(out, reasonPhrase(status));
-    bufPushStr(out, "\r\n");
+    let out = bytesNew();
+    bytesPushStr(out, "HTTP/1.1 ");
+    bytesPushStr(out, intToStr(status));
+    bytesPushStr(out, " ");
+    bytesPushStr(out, reasonPhrase(status));
+    bytesPushStr(out, "\r\n");
     let cur = cell headersToList(headers);
     while (match @cur { Nil -> false, Cons(_, _) -> true }) {
         match @cur {
             Nil -> (),
             Cons((k, v), rest) -> {
                 cur <- rest;
-                bufPushStr(out, k);
-                bufPushStr(out, ": ");
-                bufPushStr(out, v);
-                bufPushStr(out, "\r\n")
+                bytesPushStr(out, k);
+                bytesPushStr(out, ": ");
+                bytesPushStr(out, v);
+                bytesPushStr(out, "\r\n")
             },
         }
     };
-    bufPushStr(out, "\r\n");
-    bufToString(out)
+    bytesPushStr(out, "\r\n");
+    bytesToString(out)
 }
 
 data FileWriteOutcome {
@@ -1287,7 +1287,7 @@ data FileWriteOutcome {
 /// Parse the `/<total>` numeric suffix from a `Content-Range: bytes <start>-<end>/<total>` header.
 def parseContentRangeTotal(cr: String): Option Int64 = {
     let n = strLen(cr);
-    let slash = cellNew(-1);
+    let slash = cell -1;
     let i = cell 0;
     while (@i < n) {
         if (strByteAt(cr, @i) == 47) {
@@ -1300,8 +1300,8 @@ def parseContentRangeTotal(cr: String): Option Int64 = {
         None
     } else {
         let tail = trimOws(strSlice(cr, s + 1, n));
-        match parseInt64(tail) {
-            Ok(v) if (v >= intToI64(0)) -> Some(v),
+        match parseInt(tail) {
+            Ok(v) if (v >= 0) -> Some(v),
             _ -> None,
         }
     }
@@ -1319,7 +1319,7 @@ def (ByteStream s) => writeFileResponseAtomic(stream: s, reqMethod: Method, resp
         Some(cr) -> parseContentRangeTotal(cr),
         None -> None,
     };
-    if (length == intToI64(0) && offset == intToI64(0)) {
+    if (length == 0 && offset == 0) {
         // Fast path for empty 0-byte files (mmap on 0-length files may fail on some OSes)
         let h0 = headersSet(cleanHdrs, "content-length", "0");
         let h1 = headersSet(h0, "connection", if (wantKeepAlive) "keep-alive" else "close");
@@ -1335,39 +1335,39 @@ def (ByteStream s) => writeFileResponseAtomic(stream: s, reqMethod: Method, resp
             // For 200 full-file responses with a pre-declared length (e.g. from static serving),
             // require exact mapped length match so ETag/Content-Length never disagree with mapped bytes.
             let fullLenMismatch = resp.status == 200
-                && offset == intToI64(0)
-                && length >= intToI64(0)
+                && offset == 0
+                && length >= 0
                 && headersHas(cleanHdrs, "etag")
                 && fileLen != length;
-            let exactRequired = resp.status == 206 || offset > intToI64(0);
+            let exactRequired = resp.status == 206 || offset > 0;
             if (crTotalMismatch || fullLenMismatch) {
                 FilePreHeadErr("file total size changed before response transmission")
-            } else if (offset < intToI64(0) || offset > fileLen) {
+            } else if (offset < 0 || offset > fileLen) {
                 FilePreHeadErr("file range offset out of bounds after mmap")
             } else {
                 let avail = fileLen - offset;
-                if (exactRequired && length >= intToI64(0) && length > avail) {
+                if (exactRequired && length >= 0 && length > avail) {
                     // File shrank before head was written: safe to return 500
                     FilePreHeadErr("file truncated before response transmission")
                 } else {
-                    let sendLen = if (length < intToI64(0) || !exactRequired) {
-                        if (length >= intToI64(0) && length <= avail) length else avail
+                    let sendLen = if (length < 0 || !exactRequired) {
+                        if (length >= 0 && length <= avail) length else avail
                     } else {
                         length
                     };
-                    let h0 = headersSet(cleanHdrs, "content-length", i64ToStr(sendLen));
+                    let h0 = headersSet(cleanHdrs, "content-length", intToStr(sendLen));
                     let h1 = headersSet(h0, "connection", if (wantKeepAlive) "keep-alive" else "close");
                     match streamWrite(stream, formatResponseHead(resp.status, h1)) {
                         Err(e) -> FilePostHeadIoErr(e),
                         Ok(_) -> {
-                            let sent = cell intToI64(0);
+                            let sent = cell 0;
                             let err: Cell (Option String) = cell None;
                             while (@sent < sendLen && match @err { None -> true, Some(_) -> false }) {
                                 let rem = sendLen - @sent;
-                                let step = if (rem > 65536) 65536 else i64ToInt(rem);
-                                let chunkStr = mmapSliceToString(mm, i64ToInt(offset + @sent), step);
+                                let step = if (rem > 65536) 65536 else rem;
+                                let chunkStr = mmapSliceToString(mm, offset + @sent, step);
                                 match streamWrite(stream, chunkStr) {
-                                    Ok(_) -> sent <- @sent + intToI64(step),
+                                    Ok(_) -> sent <- @sent + step,
                                     Err(e) -> err <- Some(e),
                                 }
                             };
@@ -1795,7 +1795,7 @@ def (ByteStream s, Send s) => serveStreamLoop(stream: s, dispatch: (Request) -> 
                                 let bodyRes: Result (Option (ImmArray Int)) ProtoError = match framing {
                                     FramingEmpty -> Ok(None),
                                     FramingContentLength(cl64) ->
-                                        match readExactBodyBytes(stream, reader, i64ToInt(cl64)) {
+                                        match readExactBodyBytes(stream, reader, cl64) {
                                             Ok(bs) -> Ok(Some(bs)),
                                             Err(e) -> Err(e),
                                         },
@@ -2003,7 +2003,7 @@ def runAcceptLoop(
     let graceMs = if (cfg.shutdownGraceMs > 0) cfg.shutdownGraceMs else 1000;
     let sharedDl = mvarTake(shutdownDeadlineMs);
     mvarPut(shutdownDeadlineMs, sharedDl);
-    let deadline = if (sharedDl > intToI64(0)) sharedDl else monotonicMs() + intToI64(graceMs);
+    let deadline = if (sharedDl > 0) sharedDl else monotonicMs() + graceMs;
 
     while (atomicLoad(activeConns) > 0 && monotonicMs() < deadline) {
         sleepMs(2)
@@ -2054,7 +2054,7 @@ pub def (Service svc Request Response, Send svc) => startServer(
     let listenerClosed = atomicNew(0);
     let activeConns = atomicNew(0);
     let activeReg: MVar (List ActiveConn) = mvarNew(Nil);
-    let shutdownDeadlineMs: MVar Int64 = mvarNew(intToI64(0));
+    let shutdownDeadlineMs: MVar Int64 = mvarNew(0);
     let shutdownHandle = ShutdownHandle {
         stopped: stoppedFlag,
         listenerClosed: listenerClosed,
@@ -2105,7 +2105,7 @@ pub def (Service svc Request Response, Send svc) => serve(
     let listenerClosed = atomicNew(0);
     let activeConns = atomicNew(0);
     let activeReg: MVar (List ActiveConn) = mvarNew(Nil);
-    let shutdownDeadlineMs: MVar Int64 = mvarNew(intToI64(0));
+    let shutdownDeadlineMs: MVar Int64 = mvarNew(0);
     let _ = runAcceptLoop(
         listener,
         req -> call(svc, req),
@@ -2192,7 +2192,7 @@ data RangeParseResult {
 def parseByteRange(rangeHeader: String, totalSize: Int64): RangeParseResult = {
     let trimmed = trimOws(rangeHeader);
     let nAll = strLen(trimmed);
-    let eq = cellNew(-1);
+    let eq = cell -1;
     let ei = cell 0;
     while (@ei < nAll && @eq < 0) {
         if (strByteAt(trimmed, @ei) == 61) {
@@ -2206,13 +2206,13 @@ def parseByteRange(rangeHeader: String, totalSize: Int64): RangeParseResult = {
         let unit = asciiLower(trimOws(strSlice(trimmed, 0, @eq)));
         if (unit != "bytes") {
             RangeIgnore
-        } else if (totalSize <= intToI64(0)) {
+        } else if (totalSize <= 0) {
             RangeUnsatisfiable
         } else {
             let spec = trimOws(strSlice(trimmed, @eq + 1, nAll));
             let n = strLen(spec);
             // Multi-range requests (comma-separated) fall back to full representation for v0.1
-            let comma = cellNew(-1);
+            let comma = cell -1;
             let ci = cell 0;
             while (@ci < n && @comma < 0) {
                 if (strByteAt(spec, @ci) == 44) { comma <- @ci } else ();
@@ -2221,7 +2221,7 @@ def parseByteRange(rangeHeader: String, totalSize: Int64): RangeParseResult = {
             if (@comma >= 0) {
                 RangeIgnore
             } else {
-                let dash = cellNew(-1);
+                let dash = cell -1;
                 let i = cell 0;
                 while (@i < n && @dash < 0) {
                     if (strByteAt(spec, @i) == 45) {
@@ -2236,23 +2236,23 @@ def parseByteRange(rangeHeader: String, totalSize: Int64): RangeParseResult = {
                     let startStr = trimOws(strSlice(spec, 0, d));
                     let endStr = trimOws(strSlice(spec, d + 1, n));
                     if (strLen(startStr) == 0) {
-                        match parseInt64(endStr) {
-                            Ok(suffix) if (suffix > intToI64(0)) -> {
-                                let s = if (suffix >= totalSize) intToI64(0) else totalSize - suffix;
-                                RangeMatched { start: s, endInc: totalSize - intToI64(1) }
+                        match parseInt(endStr) {
+                            Ok(suffix) if (suffix > 0) -> {
+                                let s = if (suffix >= totalSize) 0 else totalSize - suffix;
+                                RangeMatched { start: s, endInc: totalSize - 1 }
                             },
                             Ok(_) -> RangeUnsatisfiable,
                             Err(_) -> RangeIgnore,
                         }
                     } else {
-                        match parseInt64(startStr) {
-                            Ok(s) if (s >= intToI64(0) && s < totalSize) ->
+                        match parseInt(startStr) {
+                            Ok(s) if (s >= 0 && s < totalSize) ->
                                 if (strLen(endStr) == 0) {
-                                    RangeMatched { start: s, endInc: totalSize - intToI64(1) }
+                                    RangeMatched { start: s, endInc: totalSize - 1 }
                                 } else {
-                                    match parseInt64(endStr) {
+                                    match parseInt(endStr) {
                                         Ok(e) if (e >= s) -> {
-                                            let clamped = if (e >= totalSize) totalSize - intToI64(1) else e;
+                                            let clamped = if (e >= totalSize) totalSize - 1 else e;
                                             RangeMatched { start: s, endInc: clamped }
                                         },
                                         Ok(_) -> RangeUnsatisfiable,
@@ -2339,13 +2339,13 @@ def rotr32(x: Int, n: Int): Int = {
 def u32ToHex8(v: Int): String = {
     let u = v & 0xFFFFFFFF;
     let digits = "0123456789abcdef";
-    let out = bufNew();
+    let out = bytesNew();
     let shift = cell 28;
     while (@shift >= 0) {
-        bufPushByte(out, strByteAt(digits, (u >>> @shift) & 15));
+        bytesPushByte(out, strByteAt(digits, (u >>> @shift) & 15));
         shift <- @shift - 4
     };
-    bufToString(out)
+    bytesToString(out)
 }
 
 /// 100% `Send`-safe FIPS 180-4 SHA-256 over `ImmArray Int` using only function-local arrays
@@ -2376,7 +2376,7 @@ pub def staticSha256Hex(bs: ImmArray Int): String = {
     let w = arrayNew(64, 0);
     let block = arrayNew(64, 0);
     let n = immArrayLen(bs);
-    let bitLen64 = intToI64(n) * intToI64(8);
+    let bitLen64 = n * 8;
     let totalPadded = ((n + 9 + 63) / 64) * 64;
     let off = cell 0;
     while (@off < totalPadded) {
@@ -2390,7 +2390,7 @@ pub def staticSha256Hex(bs: ImmArray Int): String = {
                 0x80
             } else if (pos >= totalPadded - 8) {
                 let shift = (totalPadded - 1 - pos) * 8;
-                i64ToInt((bitLen64 >>> shift) & 255)
+                (bitLen64 >>> shift) & 255
             } else {
                 0
             };
@@ -2453,18 +2453,18 @@ pub def staticSha256Hex(bs: ImmArray Int): String = {
         arraySet(h, 7, u32(arrayGet(h, 7) + @hh));
         off <- base + 64
     };
-    let out = bufNew();
+    let out = bytesNew();
     let hi = cell 0;
     while (@hi < 8) {
-        bufPushStr(out, u32ToHex8(arrayGet(h, @hi)));
+        bytesPushStr(out, u32ToHex8(arrayGet(h, @hi)));
         hi <- @hi + 1
     };
-    bufToString(out)
+    bytesToString(out)
 }
 
 def mmapReadImmBytes(mm: Mmap, offset: Int64, length: Int): ImmArray Int = {
     let arr = arrayNew(length, 0);
-    let base = i64ToInt(offset);
+    let base = offset;
     let i = cell 0;
     while (@i < length) {
         arraySet(arr, @i, mmapByteAt(mm, base + @i) & 255);
@@ -2488,14 +2488,14 @@ data StaticEvalResult {
 def staticEvalFull(status: Int, headers: Headers, src: StaticBodySource, totalSz: Int64): StaticEvalResult = match src {
     StaticEmpty -> StaticEvalEmpty { status: status, headers: headers },
     StaticMapped(fullBytes) -> StaticEvalBytes { status: status, headers: headers, bytes: fullBytes },
-    StaticFilePath(realPath) -> StaticEvalFile { status: status, headers: headers, path: realPath, offset: intToI64(0), length: totalSz },
+    StaticFilePath(realPath) -> StaticEvalFile { status: status, headers: headers, path: realPath, offset: 0, length: totalSz },
 }
 
 def staticEvalSlice(status: Int, headers: Headers, src: StaticBodySource, start: Int64, partLen: Int64): StaticEvalResult = match src {
     StaticEmpty -> StaticEvalEmpty { status: status, headers: headers },
     StaticMapped(fullBytes) -> {
-        let sInt = i64ToInt(start);
-        let pInt = i64ToInt(partLen);
+        let sInt = start;
+        let pInt = partLen;
         let sliceArr = arrayNew(pInt, 0);
         let k = cell 0;
         while (@k < pInt) {
@@ -2529,29 +2529,29 @@ def evalStaticWithSnapshot(
         // RFC 9110 §14.2: Range is only defined for GET; HEAD ignores Range and returns the full
         // representation so outer middleware (e.g. GzipLayer) can compute exact Content-Length /
         // derived gzip ETag / 304 before outermost finalizeResponseForMethod strips the body.
-        staticEvalFull(200, headersSet(baseHdrs, "content-length", i64ToStr(totalSz)), src, totalSz)
+        staticEvalFull(200, headersSet(baseHdrs, "content-length", intToStr(totalSz)), src, totalSz)
     } else if (!ifRangeAllowsPartial(parts.headers, etag)) {
-        staticEvalFull(200, headersSet(baseHdrs, "content-length", i64ToStr(totalSz)), src, totalSz)
+        staticEvalFull(200, headersSet(baseHdrs, "content-length", intToStr(totalSz)), src, totalSz)
     } else {
         match headersGet(parts.headers, "range") {
-            None -> staticEvalFull(200, headersSet(baseHdrs, "content-length", i64ToStr(totalSz)), src, totalSz),
+            None -> staticEvalFull(200, headersSet(baseHdrs, "content-length", intToStr(totalSz)), src, totalSz),
             Some(rangeHdr) -> match parseByteRange(rangeHdr, totalSz) {
-                RangeIgnore -> staticEvalFull(200, headersSet(baseHdrs, "content-length", i64ToStr(totalSz)), src, totalSz),
+                RangeIgnore -> staticEvalFull(200, headersSet(baseHdrs, "content-length", intToStr(totalSz)), src, totalSz),
                 RangeUnsatisfiable -> {
                     let h416 = headersSet(
                         baseHdrs,
                         "content-range",
-                        "bytes */" + i64ToStr(totalSz),
+                        "bytes */" + intToStr(totalSz),
                     );
                     StaticEvalEmpty { status: 416, headers: h416 }
                 },
                 RangeMatched { start, endInc } -> {
-                    let partLen = endInc - start + intToI64(1);
-                    let cr = "bytes " + i64ToStr(start) + "-" + i64ToStr(endInc) + "/" + i64ToStr(totalSz);
+                    let partLen = endInc - start + 1;
+                    let cr = "bytes " + intToStr(start) + "-" + intToStr(endInc) + "/" + intToStr(totalSz);
                     let h206 = headersSet(
                         headersSet(baseHdrs, "content-range", cr),
                         "content-length",
-                        i64ToStr(partLen),
+                        intToStr(partLen),
                     );
                     staticEvalSlice(206, h206, src, start, partLen)
                 },
@@ -2569,13 +2569,13 @@ data StaticMmapSnapshot {
 def readStaticMmapSnapshot(realPath: String): Result StaticMmapSnapshot String =
     withMmap(realPath, (mm: Mmap) -> {
         let mappedSz = mmapLen(mm);
-        if (mappedSz <= intToI64(0)) {
+        if (mappedSz <= 0) {
             SnapEmpty
         } else if (mappedSz > staticSingleMmapMaxBytes64()) {
             SnapLarge { size: mappedSz }
         } else {
-            let fullLen = i64ToInt(mappedSz);
-            let fullBytes = mmapReadImmBytes(mm, intToI64(0), fullLen);
+            let fullLen = mappedSz;
+            let fullBytes = mmapReadImmBytes(mm, 0, fullLen);
             let digest = staticSha256Hex(fullBytes);
             SnapMapped {
                 size: mappedSz,
@@ -2622,18 +2622,18 @@ def evalStaticRealPath(
 ): Result StaticEvalResult ApiError = {
     let statSz = match fileSize(realPath) {
         Some(n) -> n,
-        None -> intToI64(-1),
+        None -> -1,
     };
-    let evalRes = if (statSz == intToI64(0)) {
+    let evalRes = if (statSz == 0) {
         let emptyHash = staticSha256Hex(arrayFreeze(arrayNew(0, 0)));
         let etag = tagSidecarEtag("\"" + strSlice(emptyHash, 0, 32) + "\"", isGz);
-        Ok(evalStaticWithSnapshot(parts, mime, etag, intToI64(0), StaticEmpty))
+        Ok(evalStaticWithSnapshot(parts, mime, etag, 0, StaticEmpty))
     } else if (statSz > staticSingleMmapMaxBytes64()) {
         let mtime = match fileMtimeMs(realPath) {
             Ok(ms) -> ms,
-            Err(_) -> intToI64(0),
+            Err(_) -> 0,
         };
-        let weakEtag = tagSidecarEtag("W/\"" + i64ToStr(statSz) + "-" + i64ToStr(mtime) + "\"", isGz);
+        let weakEtag = tagSidecarEtag("W/\"" + intToStr(statSz) + "-" + intToStr(mtime) + "\"", isGz);
         Ok(evalStaticWithSnapshot(parts, mime, weakEtag, statSz, StaticFilePath(realPath)))
     } else {
         match readStaticMmapSnapshot(realPath) {
@@ -2641,14 +2641,14 @@ def evalStaticRealPath(
             Ok(SnapEmpty) -> {
                 let emptyHash = staticSha256Hex(arrayFreeze(arrayNew(0, 0)));
                 let etag = tagSidecarEtag("\"" + strSlice(emptyHash, 0, 32) + "\"", isGz);
-                Ok(evalStaticWithSnapshot(parts, mime, etag, intToI64(0), StaticEmpty))
+                Ok(evalStaticWithSnapshot(parts, mime, etag, 0, StaticEmpty))
             },
             Ok(SnapLarge { size }) -> {
                 let mtime = match fileMtimeMs(realPath) {
                     Ok(ms) -> ms,
-                    Err(_) -> intToI64(0),
+                    Err(_) -> 0,
                 };
-                let weakEtag = tagSidecarEtag("W/\"" + i64ToStr(size) + "-" + i64ToStr(mtime) + "\"", isGz);
+                let weakEtag = tagSidecarEtag("W/\"" + intToStr(size) + "-" + intToStr(mtime) + "\"", isGz);
                 Ok(evalStaticWithSnapshot(parts, mime, weakEtag, size, StaticFilePath(realPath)))
             },
             Ok(SnapMapped { size, bytes, strongEtag }) ->
