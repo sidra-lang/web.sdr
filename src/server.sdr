@@ -1326,7 +1326,7 @@ def (ByteStream s) => writeFileResponseAtomic(stream: s, reqMethod: Method, resp
         let _ = streamWrite(stream, formatResponseHead(resp.status, h1))?;
         Ok(wantKeepAlive)
     } else {
-        let mmapRes = withMmap(path, (mm: Mmap) -> {
+        let mmapRes = withMmap(path, (mm: local Mmap) -> {
             let fileLen = mmapLen(mm);
             let crTotalMismatch = match expectedCrTotal {
                 Some(expTot) -> fileLen != expTot,
@@ -2124,7 +2124,7 @@ pub def (Service svc Request Response, Send svc) => serve(
 // 8. Static File Serving (realpath Containment + ETag / If-Range / 304 / Range)
 // ============================================================================
 
-extern ptr def c_realpath(fp: Ptr, path: String, resolved: ScopedPtr): Option Ptr
+extern ptr def c_realpath(fp: Ptr, path: String, resolved: local Ptr): Option Ptr
 
 /// Fail-closed POSIX `realpath` resolver: returns `None` if `realpath` symbol is unavailable
 /// or the path cannot be canonicalized (NEVER falls back silently to unchecked raw paths).
@@ -2462,7 +2462,7 @@ pub def staticSha256Hex(bs: ImmArray Int): String = {
     bytesToString(out)
 }
 
-def mmapReadImmBytes(mm: Mmap, offset: Int64, length: Int): ImmArray Int = {
+def mmapReadImmBytes(mm: local Mmap, offset: Int64, length: Int): ImmArray Int = {
     let arr = arrayNew(length, 0);
     let base = offset;
     let i = cell 0;
@@ -2567,7 +2567,7 @@ data StaticMmapSnapshot {
 }
 
 def readStaticMmapSnapshot(realPath: String): Result StaticMmapSnapshot String =
-    withMmap(realPath, (mm: Mmap) -> {
+    withMmap(realPath, (mm: local Mmap) -> {
         let mappedSz = mmapLen(mm);
         if (mappedSz <= 0) {
             SnapEmpty
