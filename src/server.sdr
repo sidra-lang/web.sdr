@@ -28,7 +28,7 @@ use std.conc.{
 use std.list.listRev
 use std.control.len
 use std.str.{intToStr, parseInt, strEndsWith, strStartsWith}
-use sys.ffi.{allocBytes, byteAt, setByte, dlSymDefault, offset64, withStack, ptrToStrOpt}
+use sys.ffi.{withBytes, withStack, byteAt, setByte, dlSymDefault, ptrToStrOpt}
 use sys.fs.{Mmap, fileExists, isDir, fileSize, fileMtimeMs, mmapLen, mmapByteAt, mmapSliceToString, withMmap}
 use sys.net.{
     TcpListener, TcpStream, ShutdownWrite, ShutdownBoth,
@@ -376,27 +376,27 @@ def bufReaderEnsureCap(r: BufReader, extra: Int): Result Void String = {
     }
 }
 
-def (ByteStream s) => bufReaderFill(stream: s, r: BufReader, chunkSize: Int): Result Int String = {
-    let tmp = allocBytes(chunkSize);
-    match streamReadPtr(stream, tmp, chunkSize) {
-        Err(e) -> Err(e),
-        Ok(n) ->
-            if (n <= 0) {
-                Ok(0)
-            } else {
-                let _ = bufReaderEnsureCap(r, n)?;
-                let arr = @(r.buf);
-                let base = @(r.tail);
-                let i = cell 0;
-                while (@i < n) {
-                    arraySet(arr, base + @i, byteAt(tmp, @i) & 255);
-                    i <- @i + 1
-                };
-                r.tail <- base + n;
-                Ok(n)
-            },
-    }
-}
+def (ByteStream s) => bufReaderFill(stream: s, r: BufReader, chunkSize: Int): Result Int String =
+    withBytes(chunkSize, (tmp) ->
+        match streamReadPtr(stream, tmp, chunkSize) {
+            Err(e) -> Err(e),
+            Ok(n) ->
+                if (n <= 0) {
+                    Ok(0)
+                } else {
+                    let _ = bufReaderEnsureCap(r, n)?;
+                    let arr = @(r.buf);
+                    let base = @(r.tail);
+                    let i = cell 0;
+                    while (@i < n) {
+                        arraySet(arr, base + @i, byteAt(tmp, @i) & 255);
+                        i <- @i + 1
+                    };
+                    r.tail <- base + n;
+                    Ok(n)
+                },
+        }
+    )
 
 /// Check raw buffered bytes at `r.head` for `"HEAD "` prefix so early `readRequestHeadBlock`
 /// errors (431 header too large, 400 invalid control byte) preserve `HEAD` body suppression.
@@ -878,31 +878,32 @@ def (ByteStream s) => wsSendFrameRaw(stream: s, opcode: Int, payload: ImmArray I
     let plen = immArrayLen(payload);
     let hdrLen = if (plen < 126) 2 else if (plen <= 65535) 4 else 10;
     let total = hdrLen + plen;
-    let p = allocBytes(total);
-    setByte(p, 0, 128 | (opcode & 15));
-    if (plen < 126) {
-        setByte(p, 1, plen & 127)
-    } else if (plen <= 65535) {
-        setByte(p, 1, 126);
-        setByte(p, 2, (plen >>> 8) & 255);
-        setByte(p, 3, plen & 255)
-    } else {
-        setByte(p, 1, 127);
-        setByte(p, 2, (plen >>> 56) & 255);
-        setByte(p, 3, (plen >>> 48) & 255);
-        setByte(p, 4, (plen >>> 40) & 255);
-        setByte(p, 5, (plen >>> 32) & 255);
-        setByte(p, 6, (plen >>> 24) & 255);
-        setByte(p, 7, (plen >>> 16) & 255);
-        setByte(p, 8, (plen >>> 8) & 255);
-        setByte(p, 9, plen & 255)
-    };
-    let i = cell 0;
-    while (@i < plen) {
-        setByte(p, hdrLen + @i, immArrayGet(payload, @i) & 255);
-        i <- @i + 1
-    };
-    streamWritePtr(stream, p, total)
+    withBytes(total, (p) -> {
+        setByte(p, 0, 128 | (opcode & 15));
+        if (plen < 126) {
+            setByte(p, 1, plen & 127)
+        } else if (plen <= 65535) {
+            setByte(p, 1, 126);
+            setByte(p, 2, (plen >>> 8) & 255);
+            setByte(p, 3, plen & 255)
+        } else {
+            setByte(p, 1, 127);
+            setByte(p, 2, (plen >>> 56) & 255);
+            setByte(p, 3, (plen >>> 48) & 255);
+            setByte(p, 4, (plen >>> 40) & 255);
+            setByte(p, 5, (plen >>> 32) & 255);
+            setByte(p, 6, (plen >>> 24) & 255);
+            setByte(p, 7, (plen >>> 16) & 255);
+            setByte(p, 8, (plen >>> 8) & 255);
+            setByte(p, 9, plen & 255)
+        };
+        let i = cell 0;
+        while (@i < plen) {
+            setByte(p, hdrLen + @i, immArrayGet(payload, @i) & 255);
+            i <- @i + 1
+        };
+        streamWritePtr(stream, p, total)
+    })
 }
 
 /// Write an RFC 6455 control frame (`Ping` / `Pong`) enforcing the 125-byte payload limit (RFC 6455 §5.5).
@@ -943,96 +944,100 @@ def (ByteStream s) => wsSendCloseBytesRaw(stream: s, code: Int, reasonBytes: Imm
 def (ByteStream s) => wsSendCloseRaw(stream: s, code: Int, reason: String): Result Void String =
     wsSendCloseBytesRaw(stream, code, stringToImmBytes(reason))
 
-def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool, Int, ImmArray Int)(Int, String) = {
-    let hdr = allocBytes(2);
-    match streamReadExactPtr(stream, hdr, 2) {
-        Err(e) -> Err((1006, e)),
-        Ok(_) -> {
-            let b0 = byteAt(hdr, 0) & 255;
-            let b1 = byteAt(hdr, 1) & 255;
-            let fin = (b0 & 128) != 0;
-            let rsv = b0 & 112;
-            let (opcode, masked, len7) = wsDecodeHeader2(b0, b1);
-            if (rsv != 0) {
-                Err((1002, "non-zero WebSocket RSV bits without negotiated extension"))
-            } else if (!masked) {
-                // RFC 6455 §5.1: server MUST close connection upon receiving an unmasked client frame
-                Err((1002, "unmasked WebSocket frame from client"))
-            } else {
-                let lenRes: Result Int (Int, String) = if (len7 < 126) {
-                    Ok(len7)
-                } else if (len7 == 126) {
-                    let ext2 = allocBytes(2);
-                    match streamReadExactPtr(stream, ext2, 2) {
-                        Err(e) -> Err((1006, e)),
-                        Ok(_) -> Ok(wsDecodeExtendedLen16(byteAt(ext2, 0) & 255, byteAt(ext2, 1) & 255)),
-                    }
+def (ByteStream s) => wsReadSingleFrame(stream: s, maxPayload: Int): Result(Bool, Int, ImmArray Int)(Int, String) =
+    withStack(2, (hdr) ->
+        match streamReadExactPtr(stream, hdr, 2) {
+            Err(e) -> Err((1006, e)),
+            Ok(_) -> {
+                let b0 = byteAt(hdr, 0) & 255;
+                let b1 = byteAt(hdr, 1) & 255;
+                let fin = (b0 & 128) != 0;
+                let rsv = b0 & 112;
+                let (opcode, masked, len7) = wsDecodeHeader2(b0, b1);
+                if (rsv != 0) {
+                    Err((1002, "non-zero WebSocket RSV bits without negotiated extension"))
+                } else if (!masked) {
+                    // RFC 6455 §5.1: server MUST close connection upon receiving an unmasked client frame
+                    Err((1002, "unmasked WebSocket frame from client"))
                 } else {
-                    let ext8 = allocBytes(8);
-                    match streamReadExactPtr(stream, ext8, 8) {
-                        Err(e) -> Err((1006, e)),
-                        Ok(_) -> {
-                            let l64 = wsDecodeExtendedLen64(
-                                byteAt(ext8, 0) & 255,
-                                byteAt(ext8, 1) & 255,
-                                byteAt(ext8, 2) & 255,
-                                byteAt(ext8, 3) & 255,
-                                byteAt(ext8, 4) & 255,
-                                byteAt(ext8, 5) & 255,
-                                byteAt(ext8, 6) & 255,
-                                byteAt(ext8, 7) & 255,
-                            );
-                            if (l64 < 0) Err((1009, "WebSocket 64-bit frame length out of range"))
-                            else Ok(l64)
-                        },
-                    }
-                };
-                match lenRes {
-                    Err(e) -> Err(e),
-                    Ok(payloadLen) ->
-                        if (opcode >= 8 && (!fin || payloadLen > 125)) {
-                            Err((1002, "invalid fragmented or oversized WebSocket control frame"))
-                        } else if (payloadLen > maxPayload) {
-                            Err((1009, "WebSocket frame exceeds maximum message size"))
-                        } else {
-                            let maskPtr = allocBytes(4);
-                            match streamReadExactPtr(stream, maskPtr, 4) {
+                    let lenRes: Result Int (Int, String) = if (len7 < 126) {
+                        Ok(len7)
+                    } else if (len7 == 126) {
+                        withStack(2, (ext2) ->
+                            match streamReadExactPtr(stream, ext2, 2) {
+                                Err(e) -> Err((1006, e)),
+                                Ok(_) -> Ok(wsDecodeExtendedLen16(byteAt(ext2, 0) & 255, byteAt(ext2, 1) & 255)),
+                            }
+                        )
+                    } else {
+                        withStack(8, (ext8) ->
+                            match streamReadExactPtr(stream, ext8, 8) {
                                 Err(e) -> Err((1006, e)),
                                 Ok(_) -> {
-                                    let m0 = byteAt(maskPtr, 0) & 255;
-                                    let m1 = byteAt(maskPtr, 1) & 255;
-                                    let m2 = byteAt(maskPtr, 2) & 255;
-                                    let m3 = byteAt(maskPtr, 3) & 255;
-                                    let arr = arrayNew(payloadLen, 0);
-                                    if (payloadLen > 0) {
-                                        let payPtr = allocBytes(payloadLen);
-                                        match streamReadExactPtr(stream, payPtr, payloadLen) {
-                                            Err(e) -> Err((1006, e)),
-                                            Ok(_) -> {
-                                                let i = cell 0;
-                                                while (@i < payloadLen) {
-                                                    let idx = @i;
-                                                    let mk = if ((idx & 3) == 0) m0
-                                                        else if ((idx & 3) == 1) m1
-                                                        else if ((idx & 3) == 2) m2
-                                                        else m3;
-                                                    arraySet(arr, idx, (byteAt(payPtr, idx) & 255) ^ mk);
-                                                    i <- idx + 1
-                                                };
-                                                Ok((fin, opcode, arrayFreeze(arr)))
-                                            },
-                                        }
-                                    } else {
-                                        Ok((fin, opcode, arrayFreeze(arr)))
-                                    }
+                                    let l64 = wsDecodeExtendedLen64(
+                                        byteAt(ext8, 0) & 255,
+                                        byteAt(ext8, 1) & 255,
+                                        byteAt(ext8, 2) & 255,
+                                        byteAt(ext8, 3) & 255,
+                                        byteAt(ext8, 4) & 255,
+                                        byteAt(ext8, 5) & 255,
+                                        byteAt(ext8, 6) & 255,
+                                        byteAt(ext8, 7) & 255,
+                                    );
+                                    if (l64 < 0) Err((1009, "WebSocket 64-bit frame length out of range"))
+                                    else Ok(l64)
                                 },
                             }
-                        },
+                        )
+                    };
+                    match lenRes {
+                        Err(e) -> Err(e),
+                        Ok(payloadLen) ->
+                            if (opcode >= 8 && (!fin || payloadLen > 125)) {
+                                Err((1002, "invalid fragmented or oversized WebSocket control frame"))
+                            } else if (payloadLen > maxPayload) {
+                                Err((1009, "WebSocket frame exceeds maximum message size"))
+                            } else {
+                                withStack(4, (maskPtr) ->
+                                    match streamReadExactPtr(stream, maskPtr, 4) {
+                                        Err(e) -> Err((1006, e)),
+                                        Ok(_) -> {
+                                            let m0 = byteAt(maskPtr, 0) & 255;
+                                            let m1 = byteAt(maskPtr, 1) & 255;
+                                            let m2 = byteAt(maskPtr, 2) & 255;
+                                            let m3 = byteAt(maskPtr, 3) & 255;
+                                            let arr = arrayNew(payloadLen, 0);
+                                            if (payloadLen > 0) {
+                                                withBytes(payloadLen, (payPtr) ->
+                                                    match streamReadExactPtr(stream, payPtr, payloadLen) {
+                                                        Err(e) -> Err((1006, e)),
+                                                        Ok(_) -> {
+                                                            let i = cell 0;
+                                                            while (@i < payloadLen) {
+                                                                let idx = @i;
+                                                                let mk = if ((idx & 3) == 0) m0
+                                                                    else if ((idx & 3) == 1) m1
+                                                                    else if ((idx & 3) == 2) m2
+                                                                    else m3;
+                                                                arraySet(arr, idx, (byteAt(payPtr, idx) & 255) ^ mk);
+                                                                i <- idx + 1
+                                                            };
+                                                            Ok((fin, opcode, arrayFreeze(arr)))
+                                                        },
+                                                    }
+                                                )
+                                            } else {
+                                                Ok((fin, opcode, arrayFreeze(arr)))
+                                            }
+                                        },
+                                    }
+                                )
+                            },
+                    }
                 }
-            }
-        },
-    }
-}
+            },
+        }
+    )
 
 def (ByteStream s) => wsDeliverAssembledData(stream: s, opcode: Int, fullBytes: ImmArray Int): Result WsFrame String =
     if (opcode == 2) {
@@ -1231,27 +1236,28 @@ def (ByteStream s) => writeImmBytesChunked(stream: s, bs: ImmArray Int): Result 
         Ok(())
     } else {
         let chunkCap = 16384;
-        let scratch = allocBytes(chunkCap);
-        let off = cell 0;
-        let err: Cell (Option String) = cell None;
-        while (@off < total && match @err { None -> true, Some(_) -> false }) {
-            let rem = total - @off;
-            let take = if (rem < chunkCap) rem else chunkCap;
-            let base = @off;
-            let i = cell 0;
-            while (@i < take) {
-                setByte(scratch, @i, immArrayGet(bs, base + @i) & 255);
-                i <- @i + 1
+        withBytes(chunkCap, (scratch) -> {
+            let off = cell 0;
+            let err: Cell (Option String) = cell None;
+            while (@off < total && match @err { None -> true, Some(_) -> false }) {
+                let rem = total - @off;
+                let take = if (rem < chunkCap) rem else chunkCap;
+                let base = @off;
+                let i = cell 0;
+                while (@i < take) {
+                    setByte(scratch, @i, immArrayGet(bs, base + @i) & 255);
+                    i <- @i + 1
+                };
+                match streamWritePtr(stream, scratch, take) {
+                    Ok(_) -> off <- base + take,
+                    Err(e) -> err <- Some(e),
+                }
             };
-            match streamWritePtr(stream, scratch, take) {
-                Ok(_) -> off <- base + take,
-                Err(e) -> err <- Some(e),
+            match @err {
+                Some(e) -> Err(e),
+                None -> Ok(()),
             }
-        };
-        match @err {
-            Some(e) -> Err(e),
-            None -> Ok(()),
-        }
+        })
     }
 }
 

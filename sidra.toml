@@ -17,4 +17,4 @@ cloudflare = { git = "github.com/sidra-lang/cloudflare.sdr", version = "0.2.1" }
 compress = { git = "github.com/sidra-lang/compress.sdr", version = "0.2.1" }
 uuid = { git = "github.com/sidra-lang/uuid.sdr", rev = "68d8cccce709dbdab87692fcf4a6e39f2bf91a72" }
 crypto = { git = "github.com/sidra-lang/crypto.sdr", version = "0.2.0" }
-net = { git = "github.com/sidra-lang/net.sdr", rev = "d9e306582912bdd201f0bd778e694b82f3a0f907" }
+net = { git = "github.com/sidra-lang/net.sdr", rev = "bedb2f0776bf9893ef45fe91bdcfb30496c296fe" }
