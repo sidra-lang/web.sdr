@@ -18,7 +18,8 @@
 use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
 use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj, DecodeErr, makeErr, formatErr}
 use std.generic.{Unit, Prod, Sum, InL, InR, Field, Ctor, withField, fieldName, withCtor, ctorName}
-use std.list.{listAppend, listLen, listRev}
+use std.list.{listAppend, listRev}
+use std.control.len
 use std.str.{intToStr, parseInt, strStartsWith, strJoin}
 use json.{parse as jsonParse, stringify as jsonStringify, stringifyPretty as jsonStringifyPretty}
 use web.path.{percentDecode, formDecode, splitPathSegments}
@@ -220,7 +221,7 @@ pub def headersToList(h: Headers): List (String, String) = match h {
 
 /// Return the number of distinct header names in `h`.
 pub def headersLen(h: Headers): Int = match h {
-    Headers { entries } -> listLen(entries),
+    Headers { entries } -> len(entries),
 }
 
 /// Non-body metadata of an HTTP request (used by `FromRequestParts` extractors).

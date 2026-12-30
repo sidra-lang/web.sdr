@@ -25,7 +25,8 @@ use std.conc.{
     Chan, chanNew, chanSend, chanTryRecv, chanClose, chanIsClosed,
     Actor, actorSpawn, actorSend, actorStop,
 }
-use std.list.{listFilter, listRev}
+use std.list.listRev
+use std.control.filter
 use std.option.{Option, Some, None}
 use std.result.{Result, Ok, Err}
 use std.str.{intToStr, strContains, strEndsWith, strStartsWith}
@@ -812,7 +813,7 @@ def hmrTakeFirst(xs: List HmrStaticCacheEntry, limit: Int): List HmrStaticCacheE
 
 def hmrUpsertCachedGz(cache: MVar (List HmrStaticCacheEntry), entry: HmrStaticCacheEntry): Void = {
     let prev = mvarTake(cache);
-    let kept = listFilter(prev, (e: HmrStaticCacheEntry) -> e.path != entry.path);
+    let kept = filter(prev, (e: HmrStaticCacheEntry) -> e.path != entry.path);
     mvarPut(cache, Cons(entry, hmrTakeFirst(kept, 63)))
 }
 

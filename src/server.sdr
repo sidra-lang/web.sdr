@@ -25,7 +25,8 @@ use std.conc.{
     Chan, chanNew, chanSend, chanRecv, chanTryRecv, chanClose,
     fiberSpawn, fiberYield,
 }
-use std.list.{listLen, listRev}
+use std.list.listRev
+use std.control.len
 use std.str.{intToStr, parseInt, strEndsWith, strStartsWith}
 use sys.ffi.{allocBytes, byteAt, setByte, dlSymDefault, offset64, withStack, ptrToStrOpt}
 use sys.fs.{Mmap, fileExists, isDir, fileSize, fileMtimeMs, mmapLen, mmapByteAt, mmapSliceToString, withMmap}

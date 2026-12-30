@@ -6,7 +6,8 @@
 /// HTTP Request Smuggling.
 
 use std.bytes.{bytesNew, bytesPushByte, bytesToString}
-use std.list.{listLen, listRev}
+use std.list.listRev
+use std.control.len
 use std.simd.{strFindByte}
 
 /// Structured HTTP/1.1 protocol error with its canonical HTTP status code
@@ -590,7 +591,7 @@ pub verified def validateRequestHost(
     let hostCount = cell 0;
     let hostVal = cell "";
     let badSyntax = cell false;
-    let total = listLen(headers);
+    let total = len(headers);
     let i = cell 0;
     while (@i < total)
         invariant 0 <= @i && @i <= total
@@ -639,7 +640,7 @@ verified def applyEffectiveHost(headers: List RawHeader, effectiveHost: String):
     let cur = cell headers;
     let out: Cell (List RawHeader) = cell Nil;
     let replaced = cell false;
-    let total = listLen(headers);
+    let total = len(headers);
     let i = cell 0;
     while (@i < total)
         invariant 0 <= @i && @i <= total
@@ -899,7 +900,7 @@ pub verified def resolveBodyFramingForVersion(
     let hasErr = cell false;
     let errStatus = cell 400;
     let errMsg = cell "";
-    let total = listLen(headers);
+    let total = len(headers);
     let i = cell 0;
     while (@i < total)
         invariant 0 <= @i && @i <= total
