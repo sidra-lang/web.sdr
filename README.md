@@ -1,4 +1,4 @@
-# `web.sdr` — Official Sidra Web Backend Framework (v0.1)
+# `web.sdr` — Official Sidra Web Backend Framework (v0.2)
 
 A zero-macro, statically typed, formally verified Web backend framework for [Sidra](https://github.com/sidra-lang/sidra.sdr), combining Axum-style ergonomic extractors, Tower-style static-dispatch onion middleware, an immutable `Send` Radix Trie router, Z3-verified HTTP/1.1 protocol & path-traversal safety kernels, a zero-port in-memory `TestClient`, a Cloudflare Workers adapter (`wasm-gc` / `js`), and a native HTTP/1.1 + WebSocket server.
 
@@ -31,17 +31,17 @@ pub data AppState {
     AppState { env: String }
 }
 
-pub data CreateUserReq : FromJson {
+pub data CreateUserReq {
     name: String,
     age: Int,
-}
+} : FromJson
 
-pub data UserResp : ToJson {
+pub data UserResp {
     id: Int,
     name: String,
     age: Int,
     env: String,
-}
+} : ToJson
 
 // Irrefutable parameter destructuring: non-body FromRequestParts first,
 // at most one body-consuming FromRequest (Json) in the final parameter!
