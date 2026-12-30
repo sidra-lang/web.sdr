@@ -47,8 +47,8 @@ sha256 = "0a5427e041f202c48fcac52821f07440a47aabf5b91fe67b68306bc8e137b63b"
 name = "net"
 url = "github.com/sidra-lang/net.sdr"
 version = "0.2.1"
-rev = "d9e306582912bdd201f0bd778e694b82f3a0f907"
-sha256 = "6f5eaff81c2ff880af4394c56257ed7dfade8e89d88349f80537e5953006b91c"
+rev = "bedb2f0776bf9893ef45fe91bdcfb30496c296fe"
+sha256 = "7eba41430eab3faa64a6764f7c01c743bcbc1b38e1e762b34bdb1ef4a1d0e2bd"
 
 [[pkg]]
 name = "json"

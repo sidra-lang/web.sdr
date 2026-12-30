@@ -16,14 +16,14 @@ use std.conc.{AtomicInt, atomicNew, atomicAdd}
 use compress.{Bytes as CompBytes, MkBytes as CompMkBytes, bytesFromString, gzipCompressLevel}
 use crypto.{hmacSha256Hex, constantTimeEq, base64UrlEncodeNoPad, base64UrlDecode}
 use web.core.{
-    Method, Get, Head, Options, Headers, RequestParts, Request, Response, ResponseBody,
-    BodyEmpty, BodyText, BodyBytes,
-    ApiError, Unauthorized,
-    Layer, IntoResponse, intoResponse,
-    headersEmpty, headersGet, headersGetAll, headersHas, headersSet, headersRemove,
-    isBodylessStatus, stringToImmBytes,
-    methodToString, requestExtension, requestSetExtension, requestSetHeader,
-    responseEmpty, responseSetHeader,
+  Method, Get, Head, Options, Headers, RequestParts, Request, Response, ResponseBody,
+  BodyEmpty, BodyText, BodyBytes,
+  ApiError, Unauthorized,
+  Layer, IntoResponse, intoResponse,
+  headersEmpty, headersGet, headersGetAll, headersHas, headersSet, headersRemove,
+  isBodylessStatus, stringToImmBytes,
+  methodToString, requestExtension, requestSetExtension, requestSetHeader,
+  responseEmpty, responseSetHeader,
 }
 use web.proto.{asciiLower, isValidHeaderValue, trimOws}
 
@@ -33,147 +33,147 @@ use web.proto.{asciiLower, isValidHeaderValue, trimOws}
 
 /// Cross-Origin Resource Sharing (CORS) middleware layer.
 pub data CorsLayer {
-    CorsLayer {
-        allowOrigin: String,
-        allowMethods: String,
-        allowHeaders: String,
-        exposeHeaders: String,
-        allowCredentials: Bool,
-        maxAgeSeconds: Int,
-    }
+  CorsLayer {
+    allowOrigin: String,
+    allowMethods: String,
+    allowHeaders: String,
+    exposeHeaders: String,
+    allowCredentials: Bool,
+    maxAgeSeconds: Int,
+  }
 }
 
 /// Permissive default `CorsLayer` (`*`, standard REST methods, `Content-Type, Authorization`).
 pub def corsLayerDefault(): CorsLayer = CorsLayer {
-    allowOrigin: "*",
-    allowMethods: "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
-    allowHeaders: "content-type, authorization, x-request-id",
-    exposeHeaders: "x-request-id",
-    allowCredentials: false,
-    maxAgeSeconds: 600,
+  allowOrigin: "*",
+  allowMethods: "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
+  allowHeaders: "content-type, authorization, x-request-id",
+  exposeHeaders: "x-request-id",
+  allowCredentials: false,
+  maxAgeSeconds: 600,
 }
 
 /// Restrictive `CorsLayer` allowing a single explicit `origin` with credentials.
 pub def corsLayerAllowOrigin(origin: String): CorsLayer = CorsLayer {
-    allowOrigin: origin,
-    allowMethods: "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
-    allowHeaders: "content-type, authorization, x-request-id",
-    exposeHeaders: "x-request-id",
-    allowCredentials: true,
-    maxAgeSeconds: 600,
+  allowOrigin: origin,
+  allowMethods: "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
+  allowHeaders: "content-type, authorization, x-request-id",
+  exposeHeaders: "x-request-id",
+  allowCredentials: true,
+  maxAgeSeconds: 600,
 }
 
 def tokenListContainsCi(tokens: List String, targetLower: String): Bool = match tokens {
-    Nil -> false,
-    Cons(t, rest) -> if (asciiLower(t) == targetLower) true else tokenListContainsCi(rest, targetLower),
+  Nil -> false,
+  Cons(t, rest) -> if (asciiLower(t) == targetLower) true else tokenListContainsCi(rest, targetLower),
 }
 
 def appendVary(resp: Response, token: String): Response = {
-    let tokTrim = trimOws(token);
-    if (strLen(tokTrim) == 0) {
-        resp
-    } else {
-        let allLines = headersGetAll(resp.headers, "vary");
-        let tokensRev: Cell (List String) = cell Nil;
-        let hasStar = cell (tokTrim == "*");
-        let curLine = cell allLines;
-        while (match @curLine { Nil -> false, Cons(_, _) -> true }) {
-            match @curLine {
-                Nil -> (),
-                Cons(line, restLines) -> {
-                    curLine <- restLines;
-                    let n = strLen(line);
-                    let i = cell 0;
-                    while (@i < n) {
-                        let start = @i;
-                        let comma = cell start;
-                        while (@comma < n && strByteAt(line, @comma) != 44) {
-                            comma <- @comma + 1
-                        };
-                        let endIdx = @comma;
-                        let item = trimOws(strSlice(line, start, endIdx));
-                        if (item == "*") {
-                            hasStar <- true
-                        } else if (strLen(item) > 0 && !tokenListContainsCi(@tokensRev, asciiLower(item))) {
-                            tokensRev <- Cons(item, @tokensRev)
-                        } else ();
-                        i <- if (endIdx < n) endIdx + 1 else n
-                    }
-                },
-            }
-        };
-        if (@hasStar) {
-            responseSetHeader(resp, "vary", "*")
-        } else {
-            let finalRev = if (tokenListContainsCi(@tokensRev, asciiLower(tokTrim))) {
-                @tokensRev
-            } else {
-                Cons(tokTrim, @tokensRev)
+  let tokTrim = trimOws(token);
+  if (strLen(tokTrim) == 0) {
+    resp
+  } else {
+    let allLines = headersGetAll(resp.headers, "vary");
+    let tokensRev: Cell (List String) = cell Nil;
+    let hasStar = cell (tokTrim == "*");
+    let curLine = cell allLines;
+    while (match @curLine { Nil -> false, Cons(_, _) -> true }) {
+      match @curLine {
+        Nil -> (),
+        Cons(line, restLines) -> {
+          curLine <- restLines;
+          let n = strLen(line);
+          let i = cell 0;
+          while (@i < n) {
+            let start = @i;
+            let comma = cell start;
+            while (@comma < n && strByteAt(line, @comma) != 44) {
+              comma <- @comma + 1
             };
-            responseSetHeader(resp, "vary", strJoin(listRev(finalRev), ", "))
-        }
+            let endIdx = @comma;
+            let item = trimOws(strSlice(line, start, endIdx));
+            if (item == "*") {
+              hasStar <- true
+            } else if (strLen(item) > 0 && !tokenListContainsCi(@tokensRev, asciiLower(item))) {
+              tokensRev <- Cons(item, @tokensRev)
+            } else ();
+            i <- if (endIdx < n) endIdx + 1 else n
+          }
+        },
+      }
+    };
+    if (@hasStar) {
+      responseSetHeader(resp, "vary", "*")
+    } else {
+      let finalRev = if (tokenListContainsCi(@tokensRev, asciiLower(tokTrim))) {
+        @tokensRev
+      } else {
+        Cons(tokTrim, @tokensRev)
+      };
+      responseSetHeader(resp, "vary", strJoin(listRev(finalRev), ", "))
     }
+  }
 }
 
 def deriveGzipEtag(etag: String): String = {
-    let t = trimOws(etag);
-    let inner = if (strStartsWith(t, "W/") || strStartsWith(t, "w/")) {
-        strSlice(t, 2, strLen(t))
-    } else {
-        t
-    };
-    let n = strLen(inner);
-    if (n >= 2 && strByteAt(inner, 0) == 34 && strByteAt(inner, n - 1) == 34) {
-        "W/\"" + strSlice(inner, 1, n - 1) + "-gzip\""
-    } else {
-        "W/\"" + inner + "-gzip\""
-    }
+  let t = trimOws(etag);
+  let inner = if (strStartsWith(t, "W/") || strStartsWith(t, "w/")) {
+    strSlice(t, 2, strLen(t))
+  } else {
+    t
+  };
+  let n = strLen(inner);
+  if (n >= 2 && strByteAt(inner, 0) == 34 && strByteAt(inner, n - 1) == 34) {
+    "W/\"" + strSlice(inner, 1, n - 1) + "-gzip\""
+  } else {
+    "W/\"" + inner + "-gzip\""
+  }
 }
 
 def applyGzipHeaders(baseHdrs: Headers, gzLen: Int): Headers = {
-    let h1 = headersSet(baseHdrs, "content-encoding", "gzip");
-    let h2 = headersSet(h1, "content-length", intToStr(gzLen));
-    match headersGet(h2, "etag") {
-        Some(et) -> headersSet(h2, "etag", deriveGzipEtag(et)),
-        None -> h2,
-    }
+  let h1 = headersSet(baseHdrs, "content-encoding", "gzip");
+  let h2 = headersSet(h1, "content-length", intToStr(gzLen));
+  match headersGet(h2, "etag") {
+    Some(et) -> headersSet(h2, "etag", deriveGzipEtag(et)),
+    None -> h2,
+  }
 }
 
 def applyCorsHeaders(cfg: CorsLayer, resp: Response): Response = {
-    let r1 = responseSetHeader(resp, "access-control-allow-origin", cfg.allowOrigin);
-    let r2 = if (cfg.allowOrigin != "*") appendVary(r1, "Origin") else r1;
-    let r3 = if (strLen(cfg.exposeHeaders) > 0) {
-        responseSetHeader(r2, "access-control-expose-headers", cfg.exposeHeaders)
-    } else {
-        r2
-    };
-    if (cfg.allowCredentials) {
-        responseSetHeader(r3, "access-control-allow-credentials", "true")
-    } else {
-        r3
-    }
+  let r1 = responseSetHeader(resp, "access-control-allow-origin", cfg.allowOrigin);
+  let r2 = if (cfg.allowOrigin != "*") appendVary(r1, "Origin") else r1;
+  let r3 = if (strLen(cfg.exposeHeaders) > 0) {
+    responseSetHeader(r2, "access-control-expose-headers", cfg.exposeHeaders)
+  } else {
+    r2
+  };
+  if (cfg.allowCredentials) {
+    responseSetHeader(r3, "access-control-allow-credentials", "true")
+  } else {
+    r3
+  }
 }
 
 instance Layer CorsLayer s {
-    def applyLayer(cfg: CorsLayer, next) = (req: Request, st) -> {
-        let isPreflight = req.parts.method == Options
-            && headersHas(req.parts.headers, "origin")
-            && headersHas(req.parts.headers, "access-control-request-method");
-        if (isPreflight) {
-            let r0 = responseEmpty(204);
-            let r1 = applyCorsHeaders(cfg, r0);
-            let r2 = responseSetHeader(r1, "access-control-allow-methods", cfg.allowMethods);
-            let r3 = responseSetHeader(r2, "access-control-allow-headers", cfg.allowHeaders);
-            if (cfg.maxAgeSeconds > 0) {
-                responseSetHeader(r3, "access-control-max-age", intToStr(cfg.maxAgeSeconds))
-            } else {
-                r3
-            }
-        } else {
-            let resp = next(req, st);
-            applyCorsHeaders(cfg, resp)
-        }
+  def applyLayer(cfg: CorsLayer, next) = (req: Request, st) -> {
+    let isPreflight = req.parts.method == Options
+      && headersHas(req.parts.headers, "origin")
+      && headersHas(req.parts.headers, "access-control-request-method");
+    if (isPreflight) {
+      let r0 = responseEmpty(204);
+      let r1 = applyCorsHeaders(cfg, r0);
+      let r2 = responseSetHeader(r1, "access-control-allow-methods", cfg.allowMethods);
+      let r3 = responseSetHeader(r2, "access-control-allow-headers", cfg.allowHeaders);
+      if (cfg.maxAgeSeconds > 0) {
+        responseSetHeader(r3, "access-control-max-age", intToStr(cfg.maxAgeSeconds))
+      } else {
+        r3
+      }
+    } else {
+      let resp = next(req, st);
+      applyCorsHeaders(cfg, resp)
     }
+  }
 }
 
 // ============================================================================
@@ -188,50 +188,50 @@ instance Layer CorsLayer s {
 ///
 /// For RFC 9562 UUID v7 IDs backed by `uuid.sdr`, use `web.request_id.UuidV7RequestIdLayer`.
 pub data RequestIdLayer {
-    RequestIdLayer {
-        headerName: String,
-        prefix: String,
-        counter: AtomicInt,
-    }
+  RequestIdLayer {
+    headerName: String,
+    prefix: String,
+    counter: AtomicInt,
+  }
 }
 
 /// Construct a cross-target (`native` / `wasm-gc` / `js`), `Send`-safe monotonic request-id layer.
 pub def requestIdLayerCounter(prefix: String): RequestIdLayer = RequestIdLayer {
-    headerName: "x-request-id",
-    prefix: prefix,
-    counter: atomicNew(0),
+  headerName: "x-request-id",
+  prefix: prefix,
+  counter: atomicNew(0),
 }
 
 /// Shared helper to validate/propagate an incoming request ID or invoke `genId`.
 pub def applyRequestIdHeader(
-    headerName: String,
-    req: Request,
-    genId: () -> String,
-    next: (Request, s) -> Response,
-    st: s,
+  headerName: String,
+  req: Request,
+  genId: () -> String,
+  next: (Request, s) -> Response,
+  st: s,
 ): Response = {
-    let hdrName = asciiLower(headerName);
-    let reqId = match headersGet(req.parts.headers, hdrName) {
-        Some(existing) if (strLen(existing) > 0 && strLen(existing) <= 128 && isValidHeaderValue(existing)) -> existing,
-        _ -> genId(),
-    };
-    let req1 = requestSetExtension(requestSetHeader(req, hdrName, reqId), "request_id", reqId);
-    let resp = next(req1, st);
-    responseSetHeader(resp, hdrName, reqId)
+  let hdrName = asciiLower(headerName);
+  let reqId = match headersGet(req.parts.headers, hdrName) {
+    Some(existing) if (strLen(existing) > 0 && strLen(existing) <= 128 && isValidHeaderValue(existing)) -> existing,
+    _ -> genId(),
+  };
+  let req1 = requestSetExtension(requestSetHeader(req, hdrName, reqId), "request_id", reqId);
+  let resp = next(req1, st);
+  responseSetHeader(resp, hdrName, reqId)
 }
 
 instance Layer RequestIdLayer s {
-    def applyLayer(cfg: RequestIdLayer, next) = (req: Request, st) ->
-        applyRequestIdHeader(
-            cfg.headerName,
-            req,
-            () -> {
-                let seq = atomicAdd(cfg.counter, 1) + 1;
-                cfg.prefix + "-" + intToStr(seq)
-            },
-            next,
-            st,
-        )
+  def applyLayer(cfg: RequestIdLayer, next) = (req: Request, st) ->
+    applyRequestIdHeader(
+      cfg.headerName,
+      req,
+      () -> {
+        let seq = atomicAdd(cfg.counter, 1) + 1;
+        cfg.prefix + "-" + intToStr(seq)
+      },
+      next,
+      st,
+    )
 }
 
 // ============================================================================
@@ -240,10 +240,10 @@ instance Layer RequestIdLayer s {
 
 /// Automatic RFC 1952 gzip response compression middleware powered by `compress.sdr`.
 pub data GzipLayer {
-    GzipLayer {
-        minBytes: Int,
-        level: Int,
-    }
+  GzipLayer {
+    minBytes: Int,
+    level: Int,
+  }
 }
 
 /// Default `GzipLayer` (compresses responses >= 256 bytes at RFC 1952 level 6).
@@ -251,86 +251,86 @@ pub def gzipLayerDefault(): GzipLayer = GzipLayer { minBytes: 256, level: 6 }
 
 /// Custom `GzipLayer` with explicit `minBytes` threshold and compression `level` (`0..9`).
 pub def gzipLayer(minBytes: Int, level: Int): GzipLayer = GzipLayer {
-    minBytes: minBytes,
-    level: level,
+  minBytes: minBytes,
+  level: level,
 }
 
 def acceptsGzip(acceptEncoding: String): Bool = {
-    let lower = asciiLower(acceptEncoding);
-    let n = strLen(lower);
-    let i = cell 0;
-    let found = cell false;
-    while (@i < n && !@found) {
-        let start = @i;
-        let comma = cell start;
-        while (@comma < n && strByteAt(lower, @comma) != 44) {
-            comma <- @comma + 1
-        };
-        let endIdx = @comma;
-        let item = trimOws(strSlice(lower, start, endIdx));
-        let semi = cell 0;
-        let inLen = strLen(item);
-        while (@semi < inLen && strByteAt(item, @semi) != 59) {
-            semi <- @semi + 1
-        };
-        let coding = trimOws(strSlice(item, 0, @semi));
-        if (coding == "gzip") {
-            let params = if (@semi < inLen) trimOws(strSlice(item, @semi + 1, inLen)) else "";
-            if (params != "q=0" && params != "q=0.0" && params != "q=0.00" && params != "q=0.000") {
-                found <- true
-            } else ()
-        } else ();
-        i <- if (endIdx < n) endIdx + 1 else n
+  let lower = asciiLower(acceptEncoding);
+  let n = strLen(lower);
+  let i = cell 0;
+  let found = cell false;
+  while (@i < n && !@found) {
+    let start = @i;
+    let comma = cell start;
+    while (@comma < n && strByteAt(lower, @comma) != 44) {
+      comma <- @comma + 1
     };
-    @found
+    let endIdx = @comma;
+    let item = trimOws(strSlice(lower, start, endIdx));
+    let semi = cell 0;
+    let inLen = strLen(item);
+    while (@semi < inLen && strByteAt(item, @semi) != 59) {
+      semi <- @semi + 1
+    };
+    let coding = trimOws(strSlice(item, 0, @semi));
+    if (coding == "gzip") {
+      let params = if (@semi < inLen) trimOws(strSlice(item, @semi + 1, inLen)) else "";
+      if (params != "q=0" && params != "q=0.0" && params != "q=0.00" && params != "q=0.000") {
+        found <- true
+      } else ()
+    } else ();
+    i <- if (endIdx < n) endIdx + 1 else n
+  };
+  @found
 }
 
 /// Return `true` when `contentType` denotes a media type that is already compressed
 /// (or a streaming event feed) so `GzipLayer` / HMR caches skip redundant CPU work.
 pub def isAlreadyCompressedContentType(contentType: String): Bool = {
-    let n = strLen(contentType);
-    let semi = cell 0;
-    while (@semi < n && strByteAt(contentType, @semi) != 59) {
-        semi <- @semi + 1
-    };
-    let mime = asciiLower(trimOws(strSlice(contentType, 0, @semi)));
-    if (strLen(mime) == 0) {
-        false
-    } else if (strStartsWith(mime, "video/") || strStartsWith(mime, "audio/")) {
-        true
-    } else if (strStartsWith(mime, "image/")) {
-        mime != "image/svg+xml"
-            && mime != "image/bmp"
-            && mime != "image/x-icon"
-            && mime != "image/vnd.microsoft.icon"
-    } else {
-        mime == "font/woff"
-            || mime == "font/woff2"
-            || mime == "text/event-stream"
-            || mime == "application/zip"
-            || mime == "application/gzip"
-            || mime == "application/x-gzip"
-            || mime == "application/zstd"
-            || mime == "application/br"
-            || mime == "application/x-bzip2"
-            || mime == "application/x-xz"
-            || mime == "application/x-7z-compressed"
-            || mime == "application/x-rar-compressed"
-            || mime == "application/pdf"
-            || mime == "application/ogg"
-    }
+  let n = strLen(contentType);
+  let semi = cell 0;
+  while (@semi < n && strByteAt(contentType, @semi) != 59) {
+    semi <- @semi + 1
+  };
+  let mime = asciiLower(trimOws(strSlice(contentType, 0, @semi)));
+  if (strLen(mime) == 0) {
+    false
+  } else if (strStartsWith(mime, "video/") || strStartsWith(mime, "audio/")) {
+    true
+  } else if (strStartsWith(mime, "image/")) {
+    mime != "image/svg+xml"
+      && mime != "image/bmp"
+      && mime != "image/x-icon"
+      && mime != "image/vnd.microsoft.icon"
+  } else {
+    mime == "font/woff"
+      || mime == "font/woff2"
+      || mime == "text/event-stream"
+      || mime == "application/zip"
+      || mime == "application/gzip"
+      || mime == "application/x-gzip"
+      || mime == "application/zstd"
+      || mime == "application/br"
+      || mime == "application/x-bzip2"
+      || mime == "application/x-xz"
+      || mime == "application/x-7z-compressed"
+      || mime == "application/x-rar-compressed"
+      || mime == "application/pdf"
+      || mime == "application/ogg"
+  }
 }
 
 /// Return `true` unless `hdrs` declares an already-compressed `Content-Type`.
 pub def isCompressibleHeaders(hdrs: Headers): Bool = match headersGet(hdrs, "content-type") {
-    Some(ct) -> !isAlreadyCompressedContentType(ct),
-    None -> true,
+  Some(ct) -> !isAlreadyCompressedContentType(ct),
+  None -> true,
 }
 
 /// Return `true` when `parts` negotiates `Accept-Encoding: gzip` (respecting `q=0`).
 pub def requestAcceptsGzip(parts: RequestParts): Bool = match headersGet(parts.headers, "accept-encoding") {
-    Some(ae) -> acceptsGzip(ae),
-    None -> false,
+  Some(ae) -> acceptsGzip(ae),
+  None -> false,
 }
 
 /// Serve a pre-compressed in-memory asset with `Accept-Encoding: gzip`, variant-specific `ETag`,
@@ -339,301 +339,301 @@ pub def requestAcceptsGzip(parts: RequestParts): Bool = match headersGet(parts.h
 /// When `gzBytes` is empty or the client does not accept gzip, serves `rawBytes` uncompressed while
 /// preserving `Vary: Accept-Encoding` whenever a compressed variant exists.
 pub def servePrecompressedBytes(
-    parts: RequestParts,
-    contentType: String,
-    baseEtag: String,
-    cacheControl: String,
-    rawBytes: ImmArray Int,
-    gzBytes: ImmArray Int,
+  parts: RequestParts,
+  contentType: String,
+  baseEtag: String,
+  cacheControl: String,
+  rawBytes: ImmArray Int,
+  gzBytes: ImmArray Int,
 ): Response = {
-    let hasGz = immArrayLen(gzBytes) > 0;
-    let useGz = hasGz && requestAcceptsGzip(parts);
-    let bodyBytes = if (useGz) gzBytes else rawBytes;
-    let etagOpt = if (strLen(baseEtag) == 0) {
-        None
-    } else if (useGz) {
-        Some(deriveGzipEtag(baseEtag))
+  let hasGz = immArrayLen(gzBytes) > 0;
+  let useGz = hasGz && requestAcceptsGzip(parts);
+  let bodyBytes = if (useGz) gzBytes else rawBytes;
+  let etagOpt = if (strLen(baseEtag) == 0) {
+    None
+  } else if (useGz) {
+    Some(deriveGzipEtag(baseEtag))
+  } else {
+    Some(baseEtag)
+  };
+  let h0 = headersSet(headersEmpty(), "content-type", contentType);
+  let h1 = match etagOpt {
+    Some(et) -> headersSet(h0, "etag", et),
+    None -> h0,
+  };
+  let h2 = if (strLen(cacheControl) > 0) headersSet(h1, "cache-control", cacheControl) else h1;
+  let h3 = if (hasGz) headersSet(h2, "vary", "Accept-Encoding") else h2;
+  let h4 = if (useGz) headersSet(h3, "content-encoding", "gzip") else h3;
+  if ((parts.method == Get || parts.method == Head) && gzipIfNoneMatchMatchesOpt(parts.headers, etagOpt)) {
+    toNotModifiedResponse(h4)
+  } else {
+    let h5 = headersSet(h4, "content-length", intToStr(immArrayLen(bodyBytes)));
+    if (parts.method == Head) {
+      Response {
+        status: 200,
+        headers: h5,
+        body: BodyEmpty,
+      }
     } else {
-        Some(baseEtag)
-    };
-    let h0 = headersSet(headersEmpty(), "content-type", contentType);
-    let h1 = match etagOpt {
-        Some(et) -> headersSet(h0, "etag", et),
-        None -> h0,
-    };
-    let h2 = if (strLen(cacheControl) > 0) headersSet(h1, "cache-control", cacheControl) else h1;
-    let h3 = if (hasGz) headersSet(h2, "vary", "Accept-Encoding") else h2;
-    let h4 = if (useGz) headersSet(h3, "content-encoding", "gzip") else h3;
-    if ((parts.method == Get || parts.method == Head) && gzipIfNoneMatchMatchesOpt(parts.headers, etagOpt)) {
-        toNotModifiedResponse(h4)
-    } else {
-        let h5 = headersSet(h4, "content-length", intToStr(immArrayLen(bodyBytes)));
-        if (parts.method == Head) {
-            Response {
-                status: 200,
-                headers: h5,
-                body: BodyEmpty,
-            }
-        } else {
-            Response {
-                status: 200,
-                headers: h5,
-                body: BodyBytes(bodyBytes),
-            }
-        }
+      Response {
+        status: 200,
+        headers: h5,
+        body: BodyBytes(bodyBytes),
+      }
     }
+  }
 }
 
 def immBytesToCompBytes(bs: ImmArray Int): CompBytes = CompMkBytes(bs, immArrayLen(bs))
 
 def compBytesToImmArray(cb: CompBytes): ImmArray Int = match cb {
-    CompMkBytes(arr, n) ->
-        if (immArrayLen(arr) == n) {
-            arr
-        } else {
-            let out = arrayNew(n, 0);
-            let i = cell 0;
-            while (@i < n) {
-                arraySet(out, @i, immArrayGet(arr, @i) & 255);
-                i <- @i + 1
-            };
-            arrayFreeze(out)
-        },
+  CompMkBytes(arr, n) ->
+    if (immArrayLen(arr) == n) {
+      arr
+    } else {
+      let out = arrayNew(n, 0);
+      let i = cell 0;
+      while (@i < n) {
+        arraySet(out, @i, immArrayGet(arr, @i) & 255);
+        i <- @i + 1
+      };
+      arrayFreeze(out)
+    },
 }
 
 def stripWeakTagPrefix(tag: String): String = {
-    let t = trimOws(tag);
-    if (strStartsWith(t, "W/") || strStartsWith(t, "w/")) strSlice(t, 2, strLen(t))
-    else t
+  let t = trimOws(tag);
+  if (strStartsWith(t, "W/") || strStartsWith(t, "w/")) strSlice(t, 2, strLen(t))
+  else t
 }
 
 /// RFC 9110 §13.1.2 / §8.8.3 weak entity-tag list matcher for `If-None-Match` against an
 /// optional selected representation ETag (`*` matches any existing representation even when
 /// no `ETag` header is present; `\` is an ordinary `etagc` character, not a quote escape).
 def gzipIfNoneMatchMatchesOpt(reqHdrs: Headers, etagOpt: Option String): Bool = {
-    let curOpaqueOpt = match etagOpt {
-        Some(et) -> Some(stripWeakTagPrefix(et)),
-        None -> None,
-    };
-    let lines = headersGetAll(reqHdrs, "if-none-match");
-    let curLine = cell lines;
-    let matched = cell false;
-    while (match @curLine { Nil -> false, Cons(_, _) -> true } && !@matched) {
-        match @curLine {
-            Nil -> (),
-            Cons(line, restLines) -> {
-                curLine <- restLines;
-                let n = strLen(line);
-                let i = cell 0;
-                while (@i < n && !@matched) {
-                    let start = @i;
-                    let inQuote = cell false;
-                    let j = cell start;
-                    while (@j < n && (@inQuote || strByteAt(line, @j) != 44)) {
-                        if (strByteAt(line, @j) == 34) {
-                            inQuote <- !@inQuote
-                        } else ();
-                        j <- @j + 1
-                    };
-                    let item = trimOws(strSlice(line, start, @j));
-                    if (item == "*") {
-                        matched <- true
-                    } else if (strLen(item) > 0) {
-                        match curOpaqueOpt {
-                            Some(curOpaque) ->
-                                if (stripWeakTagPrefix(item) == curOpaque) {
-                                    matched <- true
-                                } else (),
-                            None -> (),
-                        }
-                    } else ();
-                    i <- if (@j < n) @j + 1 else n
-                }
-            },
+  let curOpaqueOpt = match etagOpt {
+    Some(et) -> Some(stripWeakTagPrefix(et)),
+    None -> None,
+  };
+  let lines = headersGetAll(reqHdrs, "if-none-match");
+  let curLine = cell lines;
+  let matched = cell false;
+  while (match @curLine { Nil -> false, Cons(_, _) -> true } && !@matched) {
+    match @curLine {
+      Nil -> (),
+      Cons(line, restLines) -> {
+        curLine <- restLines;
+        let n = strLen(line);
+        let i = cell 0;
+        while (@i < n && !@matched) {
+          let start = @i;
+          let inQuote = cell false;
+          let j = cell start;
+          while (@j < n && (@inQuote || strByteAt(line, @j) != 44)) {
+            if (strByteAt(line, @j) == 34) {
+              inQuote <- !@inQuote
+            } else ();
+            j <- @j + 1
+          };
+          let item = trimOws(strSlice(line, start, @j));
+          if (item == "*") {
+            matched <- true
+          } else if (strLen(item) > 0) {
+            match curOpaqueOpt {
+              Some(curOpaque) ->
+                if (stripWeakTagPrefix(item) == curOpaque) {
+                  matched <- true
+                } else (),
+              None -> (),
+            }
+          } else ();
+          i <- if (@j < n) @j + 1 else n
         }
-    };
-    @matched
+      },
+    }
+  };
+  @matched
 }
 
 /// Return `true` when `reqHdrs`'s `If-None-Match` header matches `etag` (RFC 9110 weak comparison).
 pub def etagMatchesIfNoneMatch(reqHdrs: Headers, etag: String): Bool =
-    gzipIfNoneMatchMatchesOpt(reqHdrs, Some(etag))
+  gzipIfNoneMatchMatchesOpt(reqHdrs, Some(etag))
 
 def isIfNoneMatchHit(reqMethod: Method, origHdrs: Headers, status: Int, respHdrs: Headers): Bool =
-    status >= 200
-    && status < 300
-    && !isBodylessStatus(status)
-    && (reqMethod == Get || reqMethod == Head)
-    && gzipIfNoneMatchMatchesOpt(origHdrs, headersGet(respHdrs, "etag"))
+  status >= 200
+  && status < 300
+  && !isBodylessStatus(status)
+  && (reqMethod == Get || reqMethod == Head)
+  && gzipIfNoneMatchMatchesOpt(origHdrs, headersGet(respHdrs, "etag"))
 
 def toNotModifiedResponse(hdrs: Headers): Response = Response {
-    status: 304,
-    headers: headersRemove(headersRemove(hdrs, "content-length"), "content-range"),
-    body: BodyEmpty,
+  status: 304,
+  headers: headersRemove(headersRemove(hdrs, "content-length"), "content-range"),
+  body: BodyEmpty,
 }
 
 def requestWithHeaders(req: Request, hdrs: Headers): Request = {
-    let p = req.parts;
-    Request {
-        parts: RequestParts {
-            method: p.method,
-            path: p.path,
-            rawQuery: p.rawQuery,
-            headers: hdrs,
-            pathParams: p.pathParams,
-            extensions: p.extensions,
-            httpVersionMinor: p.httpVersionMinor,
-        },
-        body: req.body,
-        bodyBytes: req.bodyBytes,
-    }
+  let p = req.parts;
+  Request {
+    parts: RequestParts {
+      method: p.method,
+      path: p.path,
+      rawQuery: p.rawQuery,
+      headers: hdrs,
+      pathParams: p.pathParams,
+      extensions: p.extensions,
+      httpVersionMinor: p.httpVersionMinor,
+    },
+    body: req.body,
+    bodyBytes: req.bodyBytes,
+  }
 }
 
 data GzipRangeResult {
-    GzipRangeIgnore,
-    GzipRangeUnsatisfiable,
-    GzipRangeMatched { start: Int64, endInc: Int64 },
+  GzipRangeIgnore,
+  GzipRangeUnsatisfiable,
+  GzipRangeMatched { start: Int64, endInc: Int64 },
 }
 
 /// Pure RFC 9110 §14.1.2 single byte-range parser (cross-target: native, wasm-gc, js).
 def parseGzipByteRange(hdr: String, totalSize: Int64): GzipRangeResult = {
-    let trimmed = trimOws(hdr);
-    let nAll = strLen(trimmed);
-    let eq = cell -1;
-    let ei = cell 0;
-    while (@ei < nAll && @eq < 0) {
-        if (strByteAt(trimmed, @ei) == 61) { eq <- @ei } else ();
-        ei <- @ei + 1
-    };
-    if (@eq <= 0) {
-        GzipRangeIgnore
+  let trimmed = trimOws(hdr);
+  let nAll = strLen(trimmed);
+  let eq = cell -1;
+  let ei = cell 0;
+  while (@ei < nAll && @eq < 0) {
+    if (strByteAt(trimmed, @ei) == 61) { eq <- @ei } else ();
+    ei <- @ei + 1
+  };
+  if (@eq <= 0) {
+    GzipRangeIgnore
+  } else {
+    let unit = asciiLower(trimOws(strSlice(trimmed, 0, @eq)));
+    if (unit != "bytes") {
+      GzipRangeIgnore
+    } else if (totalSize <= 0) {
+      GzipRangeUnsatisfiable
     } else {
-        let unit = asciiLower(trimOws(strSlice(trimmed, 0, @eq)));
-        if (unit != "bytes") {
-            GzipRangeIgnore
-        } else if (totalSize <= 0) {
-            GzipRangeUnsatisfiable
+      let spec = trimOws(strSlice(trimmed, @eq + 1, nAll));
+      let n = strLen(spec);
+      let comma = cell -1;
+      let ci = cell 0;
+      while (@ci < n && @comma < 0) {
+        if (strByteAt(spec, @ci) == 44) { comma <- @ci } else ();
+        ci <- @ci + 1
+      };
+      if (@comma >= 0) {
+        GzipRangeIgnore
+      } else {
+        let dash = cell -1;
+        let i = cell 0;
+        while (@i < n && @dash < 0) {
+          if (strByteAt(spec, @i) == 45) { dash <- @i } else ();
+          i <- @i + 1
+        };
+        let d = @dash;
+        if (d < 0) {
+          GzipRangeIgnore
         } else {
-            let spec = trimOws(strSlice(trimmed, @eq + 1, nAll));
-            let n = strLen(spec);
-            let comma = cell -1;
-            let ci = cell 0;
-            while (@ci < n && @comma < 0) {
-                if (strByteAt(spec, @ci) == 44) { comma <- @ci } else ();
-                ci <- @ci + 1
-            };
-            if (@comma >= 0) {
-                GzipRangeIgnore
-            } else {
-                let dash = cell -1;
-                let i = cell 0;
-                while (@i < n && @dash < 0) {
-                    if (strByteAt(spec, @i) == 45) { dash <- @i } else ();
-                    i <- @i + 1
-                };
-                let d = @dash;
-                if (d < 0) {
-                    GzipRangeIgnore
-                } else {
-                    let startStr = trimOws(strSlice(spec, 0, d));
-                    let endStr = trimOws(strSlice(spec, d + 1, n));
-                    if (strLen(startStr) == 0) {
-                        match parseInt(endStr) {
-                            Ok(suffix) if (suffix > 0) -> {
-                                let s = if (suffix >= totalSize) 0 else totalSize - suffix;
-                                GzipRangeMatched { start: s, endInc: totalSize - 1 }
-                            },
-                            Ok(_) -> GzipRangeUnsatisfiable,
-                            Err(_) -> GzipRangeIgnore,
-                        }
-                    } else {
-                        match parseInt(startStr) {
-                            Ok(s) if (s >= 0 && s < totalSize) ->
-                                if (strLen(endStr) == 0) {
-                                    GzipRangeMatched { start: s, endInc: totalSize - 1 }
-                                } else {
-                                    match parseInt(endStr) {
-                                        Ok(e) if (e >= s) -> {
-                                            let clamped = if (e >= totalSize) totalSize - 1 else e;
-                                            GzipRangeMatched { start: s, endInc: clamped }
-                                        },
-                                        Ok(_) -> GzipRangeUnsatisfiable,
-                                        Err(_) -> GzipRangeIgnore,
-                                    }
-                                },
-                            Ok(_) -> GzipRangeUnsatisfiable,
-                            Err(_) -> GzipRangeIgnore,
-                        }
-                    }
-                }
+          let startStr = trimOws(strSlice(spec, 0, d));
+          let endStr = trimOws(strSlice(spec, d + 1, n));
+          if (strLen(startStr) == 0) {
+            match parseInt(endStr) {
+              Ok(suffix) if (suffix > 0) -> {
+                let s = if (suffix >= totalSize) 0 else totalSize - suffix;
+                GzipRangeMatched { start: s, endInc: totalSize - 1 }
+              },
+              Ok(_) -> GzipRangeUnsatisfiable,
+              Err(_) -> GzipRangeIgnore,
             }
+          } else {
+            match parseInt(startStr) {
+              Ok(s) if (s >= 0 && s < totalSize) ->
+                if (strLen(endStr) == 0) {
+                  GzipRangeMatched { start: s, endInc: totalSize - 1 }
+                } else {
+                  match parseInt(endStr) {
+                    Ok(e) if (e >= s) -> {
+                      let clamped = if (e >= totalSize) totalSize - 1 else e;
+                      GzipRangeMatched { start: s, endInc: clamped }
+                    },
+                    Ok(_) -> GzipRangeUnsatisfiable,
+                    Err(_) -> GzipRangeIgnore,
+                  }
+                },
+              Ok(_) -> GzipRangeUnsatisfiable,
+              Err(_) -> GzipRangeIgnore,
+            }
+          }
         }
+      }
     }
+  }
 }
 
 /// RFC 9110 §13.1.5 strong `If-Range` comparison against the selected representation's ETag.
 def gzipIfRangeAllowsPartial(reqHdrs: Headers, respEtagOpt: Option String): Bool =
-    match headersGet(reqHdrs, "if-range") {
-        None -> true,
-        Some(raw) -> {
-            let val = trimOws(raw);
-            match respEtagOpt {
-                Some(curEtag) ->
-                    strLen(val) >= 2
-                    && strByteAt(val, 0) == 34
-                    && strLen(curEtag) >= 2
-                    && strByteAt(curEtag, 0) == 34
-                    && val == curEtag,
-                None -> false,
-            }
-        },
-    }
+  match headersGet(reqHdrs, "if-range") {
+    None -> true,
+    Some(raw) -> {
+      let val = trimOws(raw);
+      match respEtagOpt {
+        Some(curEtag) ->
+          strLen(val) >= 2
+          && strByteAt(val, 0) == 34
+          && strLen(curEtag) >= 2
+          && strByteAt(curEtag, 0) == 34
+          && val == curEtag,
+        None -> false,
+      }
+    },
+  }
 
 def sliceImmBytesRange(bs: ImmArray Int, start: Int64, partLen: Int64): ImmArray Int = {
-    let sInt = start;
-    let pInt = partLen;
-    let out = arrayNew(pInt, 0);
-    let i = cell 0;
-    while (@i < pInt) {
-        arraySet(out, @i, immArrayGet(bs, sInt + @i));
-        i <- @i + 1
-    };
-    arrayFreeze(out)
+  let sInt = start;
+  let pInt = partLen;
+  let out = arrayNew(pInt, 0);
+  let i = cell 0;
+  while (@i < pInt) {
+    arraySet(out, @i, immArrayGet(bs, sInt + @i));
+    i <- @i + 1
+  };
+  arrayFreeze(out)
 }
 
 def applyLocalRangeOnBytes(
-    baseHdrs: Headers,
-    bs: ImmArray Int,
-    rangeHdr: String,
-    fallbackResp: Response,
+  baseHdrs: Headers,
+  bs: ImmArray Int,
+  rangeHdr: String,
+  fallbackResp: Response,
 ): Response = {
-    let totalSz = immArrayLen(bs);
-    match parseGzipByteRange(rangeHdr, totalSz) {
-        GzipRangeIgnore -> fallbackResp,
-        GzipRangeUnsatisfiable -> Response {
-            status: 416,
-            headers: headersSet(
-                headersRemove(baseHdrs, "content-length"),
-                "content-range",
-                "bytes */" + intToStr(totalSz),
-            ),
-            body: BodyEmpty,
-        },
-        GzipRangeMatched { start, endInc } -> {
-            let partLen = endInc - start + 1;
-            let cr = "bytes " + intToStr(start) + "-" + intToStr(endInc) + "/" + intToStr(totalSz);
-            let h206 = headersSet(
-                headersSet(baseHdrs, "content-range", cr),
-                "content-length",
-                intToStr(partLen),
-            );
-            Response {
-                status: 206,
-                headers: h206,
-                body: BodyBytes(sliceImmBytesRange(bs, start, partLen)),
-            }
-        },
-    }
+  let totalSz = immArrayLen(bs);
+  match parseGzipByteRange(rangeHdr, totalSz) {
+    GzipRangeIgnore -> fallbackResp,
+    GzipRangeUnsatisfiable -> Response {
+      status: 416,
+      headers: headersSet(
+        headersRemove(baseHdrs, "content-length"),
+        "content-range",
+        "bytes */" + intToStr(totalSz),
+      ),
+      body: BodyEmpty,
+    },
+    GzipRangeMatched { start, endInc } -> {
+      let partLen = endInc - start + 1;
+      let cr = "bytes " + intToStr(start) + "-" + intToStr(endInc) + "/" + intToStr(totalSz);
+      let h206 = headersSet(
+        headersSet(baseHdrs, "content-range", cr),
+        "content-length",
+        intToStr(partLen),
+      );
+      Response {
+        status: 206,
+        headers: h206,
+        body: BodyBytes(sliceImmBytesRange(bs, start, partLen)),
+      }
+    },
+  }
 }
 
 /// Evaluate `Range` / `If-Range` locally against an already-fetched uncompressed `200`
@@ -644,50 +644,50 @@ def applyLocalRangeOnBytes(
 /// - `BodyFile` (including sub-slices with `offset > 0` or unknown `length < 0`), `BodyStream`,
 ///   and `BodyUpgrade` ignore `Range` and return the intact `200` representation.
 def tryApplyLocalRange(req: Request, respBase: Response, fallbackResp: Response): Response = {
-    let acceptsBytesRange = match headersGet(respBase.headers, "accept-ranges") {
-        Some(ar) -> asciiLower(trimOws(ar)) == "bytes",
-        None -> false,
-    };
-    if (!acceptsBytesRange || !gzipIfRangeAllowsPartial(req.parts.headers, headersGet(respBase.headers, "etag"))) {
-        fallbackResp
-    } else {
-        match headersGet(req.parts.headers, "range") {
-            None -> fallbackResp,
-            Some(rangeHdr) -> match respBase.body {
-                BodyBytes(bs) -> applyLocalRangeOnBytes(respBase.headers, bs, rangeHdr, fallbackResp),
-                BodyText(s) -> applyLocalRangeOnBytes(respBase.headers, stringToImmBytes(s), rangeHdr, fallbackResp),
-                BodyEmpty ->
-                    match parseGzipByteRange(rangeHdr, 0) {
-                        GzipRangeIgnore -> fallbackResp,
-                        GzipRangeUnsatisfiable -> Response {
-                            status: 416,
-                            headers: headersSet(
-                                headersRemove(respBase.headers, "content-length"),
-                                "content-range",
-                                "bytes */0",
-                            ),
-                            body: BodyEmpty,
-                        },
-                        GzipRangeMatched { start: _, endInc: _ } -> fallbackResp,
-                    },
-                _ -> fallbackResp,
+  let acceptsBytesRange = match headersGet(respBase.headers, "accept-ranges") {
+    Some(ar) -> asciiLower(trimOws(ar)) == "bytes",
+    None -> false,
+  };
+  if (!acceptsBytesRange || !gzipIfRangeAllowsPartial(req.parts.headers, headersGet(respBase.headers, "etag"))) {
+    fallbackResp
+  } else {
+    match headersGet(req.parts.headers, "range") {
+      None -> fallbackResp,
+      Some(rangeHdr) -> match respBase.body {
+        BodyBytes(bs) -> applyLocalRangeOnBytes(respBase.headers, bs, rangeHdr, fallbackResp),
+        BodyText(s) -> applyLocalRangeOnBytes(respBase.headers, stringToImmBytes(s), rangeHdr, fallbackResp),
+        BodyEmpty ->
+          match parseGzipByteRange(rangeHdr, 0) {
+            GzipRangeIgnore -> fallbackResp,
+            GzipRangeUnsatisfiable -> Response {
+              status: 416,
+              headers: headersSet(
+                headersRemove(respBase.headers, "content-length"),
+                "content-range",
+                "bytes */0",
+              ),
+              body: BodyEmpty,
             },
-        }
+            GzipRangeMatched { start: _, endInc: _ } -> fallbackResp,
+          },
+        _ -> fallbackResp,
+      },
     }
+  }
 }
 
 def finishUncompressedOnce(
-    req: Request,
-    deferRange: Bool,
-    respBase: Response,
+  req: Request,
+  deferRange: Bool,
+  respBase: Response,
 ): Response =
-    if (isIfNoneMatchHit(req.parts.method, req.parts.headers, respBase.status, respBase.headers)) {
-        toNotModifiedResponse(respBase.headers)
-    } else if (deferRange && req.parts.method == Get && respBase.status == 200) {
-        tryApplyLocalRange(req, respBase, respBase)
-    } else {
-        respBase
-    }
+  if (isIfNoneMatchHit(req.parts.method, req.parts.headers, respBase.status, respBase.headers)) {
+    toNotModifiedResponse(respBase.headers)
+  } else if (deferRange && req.parts.method == Get && respBase.status == 200) {
+    tryApplyLocalRange(req, respBase, respBase)
+  } else {
+    respBase
+  }
 
 /// Complete a request whose selected representation is the gzip-compressed representation
 /// (`Content-Encoding: gzip`, derived `W/"...-gzip"` ETag, `Vary: Accept-Encoding`).
@@ -695,106 +695,106 @@ def finishUncompressedOnce(
 /// `Range` is ignored and the full compressed `200` representation is returned (never mixing a
 /// gzip ETag check with an uncompressed byte-range slice).
 def finishCompressedOnce(
-    req: Request,
-    respVary: Response,
-    gzArr: ImmArray Int,
+  req: Request,
+  respVary: Response,
+  gzArr: ImmArray Int,
 ): Response = {
-    let gzHdrs = applyGzipHeaders(respVary.headers, immArrayLen(gzArr));
-    if (isIfNoneMatchHit(req.parts.method, req.parts.headers, respVary.status, gzHdrs)) {
-        toNotModifiedResponse(gzHdrs)
-    } else if (req.parts.method == Head) {
-        Response {
-            status: respVary.status,
-            headers: gzHdrs,
-            body: BodyEmpty,
-        }
-    } else {
-        Response {
-            status: respVary.status,
-            headers: gzHdrs,
-            body: BodyBytes(gzArr),
-        }
+  let gzHdrs = applyGzipHeaders(respVary.headers, immArrayLen(gzArr));
+  if (isIfNoneMatchHit(req.parts.method, req.parts.headers, respVary.status, gzHdrs)) {
+    toNotModifiedResponse(gzHdrs)
+  } else if (req.parts.method == Head) {
+    Response {
+      status: respVary.status,
+      headers: gzHdrs,
+      body: BodyEmpty,
     }
+  } else {
+    Response {
+      status: respVary.status,
+      headers: gzHdrs,
+      body: BodyBytes(gzArr),
+    }
+  }
 }
 
 def processGzipOnce(
-    cfg: GzipLayer,
-    req: Request,
-    clientAccepts: Bool,
-    deferRange: Bool,
-    resp: Response,
+  cfg: GzipLayer,
+  req: Request,
+  clientAccepts: Bool,
+  deferRange: Bool,
+  resp: Response,
 ): Response =
-    if (headersHas(resp.headers, "content-encoding")) {
-        finishUncompressedOnce(req, deferRange, resp)
-    } else if (resp.status == 206 || headersHas(resp.headers, "content-range")) {
-        // RFC 9110 §8.8.3.3 / §15.3.7: never compress 206, but preserve Vary: Accept-Encoding matching 200
-        let respVary = appendVary(resp, "Accept-Encoding");
-        if (isIfNoneMatchHit(req.parts.method, req.parts.headers, respVary.status, respVary.headers)) {
-            toNotModifiedResponse(respVary.headers)
-        } else {
-            respVary
-        }
-    } else if (resp.status == 304) {
-        // RFC 9110 §15.4.5: 304 must carry Vary: Accept-Encoding matching the corresponding 200
-        appendVary(resp, "Accept-Encoding")
-    } else if (isBodylessStatus(resp.status)) {
-        resp
-    } else if (!isCompressibleHeaders(resp.headers)) {
-        finishUncompressedOnce(req, deferRange, resp)
+  if (headersHas(resp.headers, "content-encoding")) {
+    finishUncompressedOnce(req, deferRange, resp)
+  } else if (resp.status == 206 || headersHas(resp.headers, "content-range")) {
+    // RFC 9110 §8.8.3.3 / §15.3.7: never compress 206, but preserve Vary: Accept-Encoding matching 200
+    let respVary = appendVary(resp, "Accept-Encoding");
+    if (isIfNoneMatchHit(req.parts.method, req.parts.headers, respVary.status, respVary.headers)) {
+      toNotModifiedResponse(respVary.headers)
     } else {
-        match resp.body {
-            BodyText(s) -> {
-                let respVary = appendVary(resp, "Accept-Encoding");
-                if (!clientAccepts || strLen(s) < cfg.minBytes) {
-                    finishUncompressedOnce(req, deferRange, respVary)
-                } else {
-                    match gzipCompressLevel(bytesFromString(s), cfg.level) {
-                        Err(_) -> finishUncompressedOnce(req, deferRange, respVary),
-                        Ok(gz) -> finishCompressedOnce(req, respVary, compBytesToImmArray(gz)),
-                    }
-                }
-            },
-            BodyBytes(bs) -> {
-                let respVary = appendVary(resp, "Accept-Encoding");
-                if (!clientAccepts || immArrayLen(bs) < cfg.minBytes) {
-                    finishUncompressedOnce(req, deferRange, respVary)
-                } else {
-                    match gzipCompressLevel(immBytesToCompBytes(bs), cfg.level) {
-                        Err(_) -> finishUncompressedOnce(req, deferRange, respVary),
-                        Ok(gz) -> finishCompressedOnce(req, respVary, compBytesToImmArray(gz)),
-                    }
-                }
-            },
-            _ -> finishUncompressedOnce(req, deferRange, resp),
-        }
+      respVary
     }
+  } else if (resp.status == 304) {
+    // RFC 9110 §15.4.5: 304 must carry Vary: Accept-Encoding matching the corresponding 200
+    appendVary(resp, "Accept-Encoding")
+  } else if (isBodylessStatus(resp.status)) {
+    resp
+  } else if (!isCompressibleHeaders(resp.headers)) {
+    finishUncompressedOnce(req, deferRange, resp)
+  } else {
+    match resp.body {
+      BodyText(s) -> {
+        let respVary = appendVary(resp, "Accept-Encoding");
+        if (!clientAccepts || strLen(s) < cfg.minBytes) {
+          finishUncompressedOnce(req, deferRange, respVary)
+        } else {
+          match gzipCompressLevel(bytesFromString(s), cfg.level) {
+            Err(_) -> finishUncompressedOnce(req, deferRange, respVary),
+            Ok(gz) -> finishCompressedOnce(req, respVary, compBytesToImmArray(gz)),
+          }
+        }
+      },
+      BodyBytes(bs) -> {
+        let respVary = appendVary(resp, "Accept-Encoding");
+        if (!clientAccepts || immArrayLen(bs) < cfg.minBytes) {
+          finishUncompressedOnce(req, deferRange, respVary)
+        } else {
+          match gzipCompressLevel(immBytesToCompBytes(bs), cfg.level) {
+            Err(_) -> finishUncompressedOnce(req, deferRange, respVary),
+            Ok(gz) -> finishCompressedOnce(req, respVary, compBytesToImmArray(gz)),
+          }
+        }
+      },
+      _ -> finishUncompressedOnce(req, deferRange, resp),
+    }
+  }
 
 instance Layer GzipLayer s {
-    def applyLayer(cfg: GzipLayer, next) = (req: Request, st) -> {
-        let clientAccepts = match headersGet(req.parts.headers, "accept-encoding") {
-            Some(ae) -> acceptsGzip(ae),
-            None -> false,
-        };
-        let isGetOrHead = req.parts.method == Get || req.parts.method == Head;
-        let hasInm = headersHas(req.parts.headers, "if-none-match");
-        let hasRange = headersHas(req.parts.headers, "range");
-        // RFC 9110 §13.1.2 / §13.2.2 / §8.8.3.3:
-        // Invoke `next` EXACTLY ONCE per request. When client accepts gzip on GET/HEAD with
-        // If-None-Match, temporarily strip If-None-Match (and Range) before invoking `next` once,
-        // then evaluate gzip negotiation, If-None-Match, and Range/If-Range locally on that single
-        // representation without ever re-invoking `next`.
-        let deferInm = clientAccepts && isGetOrHead && hasInm;
-        let deferRange = deferInm && hasRange;
-        let nextReq = if (deferInm) {
-            let h1 = headersRemove(req.parts.headers, "if-none-match");
-            let h2 = if (hasRange) headersRemove(h1, "range") else h1;
-            requestWithHeaders(req, h2)
-        } else {
-            req
-        };
-        let resp: Response = next(nextReq, st);
-        processGzipOnce(cfg, req, clientAccepts, deferRange, resp)
-    }
+  def applyLayer(cfg: GzipLayer, next) = (req: Request, st) -> {
+    let clientAccepts = match headersGet(req.parts.headers, "accept-encoding") {
+      Some(ae) -> acceptsGzip(ae),
+      None -> false,
+    };
+    let isGetOrHead = req.parts.method == Get || req.parts.method == Head;
+    let hasInm = headersHas(req.parts.headers, "if-none-match");
+    let hasRange = headersHas(req.parts.headers, "range");
+    // RFC 9110 §13.1.2 / §13.2.2 / §8.8.3.3:
+    // Invoke `next` EXACTLY ONCE per request. When client accepts gzip on GET/HEAD with
+    // If-None-Match, temporarily strip If-None-Match (and Range) before invoking `next` once,
+    // then evaluate gzip negotiation, If-None-Match, and Range/If-Range locally on that single
+    // representation without ever re-invoking `next`.
+    let deferInm = clientAccepts && isGetOrHead && hasInm;
+    let deferRange = deferInm && hasRange;
+    let nextReq = if (deferInm) {
+      let h1 = headersRemove(req.parts.headers, "if-none-match");
+      let h2 = if (hasRange) headersRemove(h1, "range") else h1;
+      requestWithHeaders(req, h2)
+    } else {
+      req
+    };
+    let resp: Response = next(nextReq, st);
+    processGzipOnce(cfg, req, clientAccepts, deferRange, resp)
+  }
 }
 
 // ============================================================================
@@ -803,39 +803,39 @@ instance Layer GzipLayer s {
 
 /// Issue an HMAC-SHA256 signed bearer token (`<base64url(subject)>.<hmac_sha256_hex>`).
 pub def signBearerToken(secret: String, subject: String): String = {
-    let payload = base64UrlEncodeNoPad(subject);
-    let mac = hmacSha256Hex(secret, payload);
-    payload + "." + mac
+  let payload = base64UrlEncodeNoPad(subject);
+  let mac = hmacSha256Hex(secret, payload);
+  payload + "." + mac
 }
 
 /// Verify an HMAC-SHA256 signed bearer token using `crypto.constantTimeEq`,
 /// returning `Ok(subject)` on valid signature or `Err(reason)` otherwise.
 pub def verifyBearerToken(secret: String, token: String): Result String String = {
-    let n = strLen(token);
-    let dot = cell -1;
-    let i = cell 0;
-    while (@i < n && @dot < 0) {
-        if (strByteAt(token, @i) == 46) {
-            dot <- @i
-        } else ();
-        i <- @i + 1
-    };
-    let d = @dot;
-    if (d <= 0 || d >= n - 1) {
-        Err("malformed bearer token")
+  let n = strLen(token);
+  let dot = cell -1;
+  let i = cell 0;
+  while (@i < n && @dot < 0) {
+    if (strByteAt(token, @i) == 46) {
+      dot <- @i
+    } else ();
+    i <- @i + 1
+  };
+  let d = @dot;
+  if (d <= 0 || d >= n - 1) {
+    Err("malformed bearer token")
+  } else {
+    let payload = strSlice(token, 0, d);
+    let sigHex = strSlice(token, d + 1, n);
+    let expected = hmacSha256Hex(secret, payload);
+    if (!constantTimeEq(asciiLower(sigHex), expected)) {
+      Err("invalid bearer token signature")
     } else {
-        let payload = strSlice(token, 0, d);
-        let sigHex = strSlice(token, d + 1, n);
-        let expected = hmacSha256Hex(secret, payload);
-        if (!constantTimeEq(asciiLower(sigHex), expected)) {
-            Err("invalid bearer token signature")
-        } else {
-            match base64UrlDecode(payload) {
-                Ok(subject) -> Ok(subject),
-                Err(_) -> Err("invalid base64url payload in bearer token"),
-            }
-        }
+      match base64UrlDecode(payload) {
+        Ok(subject) -> Ok(subject),
+        Err(_) -> Err("invalid base64url payload in bearer token"),
+      }
     }
+  }
 }
 
 /// `Send`-safe HMAC-SHA256 Bearer Authentication middleware powered by `crypto.sdr`.
@@ -844,42 +844,42 @@ pub def verifyBearerToken(secret: String, token: String): Result String String =
 /// short-circuits with `401 Unauthorized` + `WWW-Authenticate: Bearer` on failure,
 /// and attaches `"auth_subject"` to request extensions on success.
 pub data BearerAuthLayer {
-    BearerAuthLayer {
-        realm: String,
-        secret: String,
-    }
+  BearerAuthLayer {
+    realm: String,
+    secret: String,
+  }
 }
 
 /// Construct a `BearerAuthLayer` verifying HMAC-SHA256 tokens signed with `secret`.
 pub def bearerAuthLayer(secret: String): BearerAuthLayer = BearerAuthLayer {
-    realm: "api",
-    secret: secret,
+  realm: "api",
+  secret: secret,
 }
 
 /// Construct a `BearerAuthLayer` with an explicit authentication `realm` and HMAC `secret`.
 pub def bearerAuthLayerWithRealm(realm: String, secret: String): BearerAuthLayer =
-    BearerAuthLayer { realm: realm, secret: secret }
+  BearerAuthLayer { realm: realm, secret: secret }
 
 def unauthorizedChallenge(realm: String, msg: String): Response =
-    responseSetHeader(intoResponse(Unauthorized(msg)), "www-authenticate", "Bearer realm=\"" + realm + "\"")
+  responseSetHeader(intoResponse(Unauthorized(msg)), "www-authenticate", "Bearer realm=\"" + realm + "\"")
 
 instance Layer BearerAuthLayer s {
-    def applyLayer(cfg: BearerAuthLayer, next) = (req: Request, st) ->
-        match headersGet(req.parts.headers, "authorization") {
-            None -> unauthorizedChallenge(cfg.realm, "missing Authorization header"),
-            Some(raw) -> {
-                let trimmed = trimOws(raw);
-                if (strLen(trimmed) > 7 && asciiLower(strSlice(trimmed, 0, 7)) == "bearer ") {
-                    let tok = trimOws(strSlice(trimmed, 7, strLen(trimmed)));
-                    match verifyBearerToken(cfg.secret, tok) {
-                        Ok(subject) -> next(requestSetExtension(req, "auth_subject", subject), st),
-                        Err(reason) -> unauthorizedChallenge(cfg.realm, reason),
-                    }
-                } else {
-                    unauthorizedChallenge(cfg.realm, "expected Authorization: Bearer <token>")
-                }
-            },
+  def applyLayer(cfg: BearerAuthLayer, next) = (req: Request, st) ->
+    match headersGet(req.parts.headers, "authorization") {
+      None -> unauthorizedChallenge(cfg.realm, "missing Authorization header"),
+      Some(raw) -> {
+        let trimmed = trimOws(raw);
+        if (strLen(trimmed) > 7 && asciiLower(strSlice(trimmed, 0, 7)) == "bearer ") {
+          let tok = trimOws(strSlice(trimmed, 7, strLen(trimmed)));
+          match verifyBearerToken(cfg.secret, tok) {
+            Ok(subject) -> next(requestSetExtension(req, "auth_subject", subject), st),
+            Err(reason) -> unauthorizedChallenge(cfg.realm, reason),
+          }
+        } else {
+          unauthorizedChallenge(cfg.realm, "expected Authorization: Bearer <token>")
         }
+      },
+    }
 }
 
 // ============================================================================
@@ -889,8 +889,8 @@ instance Layer BearerAuthLayer s {
 /// `Send`-safe structured access-log middleware layer (`LoggerStdout` or `LoggerSilent`).
 /// For custom in-memory log collection in tests, see `CallbackLoggerLayer`.
 pub data LoggerLayer {
-    LoggerStdout { prefix: String },
-    LoggerSilent,
+  LoggerStdout { prefix: String },
+  LoggerSilent,
 }
 
 /// Construct a `LoggerLayer` writing formatted access log lines to stdout (`printLn`).
@@ -901,46 +901,46 @@ pub def loggerLayerPrefixed(prefix: String): LoggerLayer = LoggerStdout { prefix
 
 /// Format a structured HTTP access log line (`<METHOD> <PATH> -> <STATUS> [req_id=...]`).
 pub def formatAccessLog(req: Request, resp: Response): String = {
-    let reqIdPart = match requestExtension(req.parts, "request_id") {
-        Some(id) -> " req_id=" + id,
-        None -> match headersGet(resp.headers, "x-request-id") {
-            Some(id) -> " req_id=" + id,
-            None -> "",
-        },
-    };
-    methodToString(req.parts.method)
-        + " "
-        + req.parts.path
-        + " -> "
-        + intToStr(resp.status)
-        + reqIdPart
+  let reqIdPart = match requestExtension(req.parts, "request_id") {
+    Some(id) -> " req_id=" + id,
+    None -> match headersGet(resp.headers, "x-request-id") {
+      Some(id) -> " req_id=" + id,
+      None -> "",
+    },
+  };
+  methodToString(req.parts.method)
+    + " "
+    + req.parts.path
+    + " -> "
+    + intToStr(resp.status)
+    + reqIdPart
 }
 
 instance Layer LoggerLayer s {
-    def applyLayer(cfg: LoggerLayer, next) = (req: Request, st) -> {
-        let resp: Response = next(req, st);
-        match cfg {
-            LoggerStdout { prefix } ->
-                if (strLen(prefix) > 0) printLn(prefix + " " + formatAccessLog(req, resp))
-                else printLn(formatAccessLog(req, resp)),
-            LoggerSilent -> (),
-        };
-        resp
-    }
+  def applyLayer(cfg: LoggerLayer, next) = (req: Request, st) -> {
+    let resp: Response = next(req, st);
+    match cfg {
+      LoggerStdout { prefix } ->
+        if (strLen(prefix) > 0) printLn(prefix + " " + formatAccessLog(req, resp))
+        else printLn(formatAccessLog(req, resp)),
+      LoggerSilent -> (),
+    };
+    resp
+  }
 }
 
 /// Local callback-based access logger layer (for custom sinks and in-memory test capture).
 pub data CallbackLoggerLayer {
-    CallbackLoggerLayer { sink: (String) -> Void }
+  CallbackLoggerLayer { sink: (String) -> Void }
 }
 
 /// Construct a `CallbackLoggerLayer` forwarding formatted log lines to `sink`.
 pub def loggerLayer(sink: (String) -> Void): CallbackLoggerLayer = CallbackLoggerLayer { sink: sink }
 
 instance Layer CallbackLoggerLayer s {
-    def applyLayer(cfg: CallbackLoggerLayer, next) = (req: Request, st) -> {
-        let resp: Response = next(req, st);
-        cfg.sink(formatAccessLog(req, resp));
-        resp
-    }
+  def applyLayer(cfg: CallbackLoggerLayer, next) = (req: Request, st) -> {
+    let resp: Response = next(req, st);
+    cfg.sink(formatAccessLog(req, resp));
+    resp
+  }
 }

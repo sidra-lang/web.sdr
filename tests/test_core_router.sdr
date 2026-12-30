@@ -5,85 +5,85 @@ use std.codec.{DecodeErr}
 use std.str.{intToStr, strContains}
 use std.conc.{parMap}
 use web.core.{
-    Method, Get, Post, Put, Delete, Head,
-    Headers, RequestParts, Request, Response, ResponseBody,
-    ApiError, BadRequest, Unauthorized, Forbidden, NotFound, Unprocessable, Internal,
-    FromJson, ToJson, FromQuery, Layer,
-    Path, Query, Header, Bearer, State, Opt, Json, Text, Bytes,
-    Route, Router,
-    headersEmpty, headersSet, headersAppend, headersGet, headersGetAll, headersRemove, headersLen,
-    requestNew, requestWithBytes, requestSetExtension, requestExtension,
-    responseText, responseSetHeader, sseData, sseEvent,
-    isValidUtf8Bytes, decodeTextBytesStrict,
-    parseJsonAs, encodeJsonString,
-    get, post, put, delete, head, scope, with, mount, fallback, buildRouter, routerLayer,
+  Method, Get, Post, Put, Delete, Head,
+  Headers, RequestParts, Request, Response, ResponseBody,
+  ApiError, BadRequest, Unauthorized, Forbidden, NotFound, Unprocessable, Internal,
+  FromJson, ToJson, FromQuery, Layer,
+  Path, Query, Header, Bearer, State, Opt, Json, Text, Bytes,
+  Route, Router,
+  headersEmpty, headersSet, headersAppend, headersGet, headersGetAll, headersRemove, headersLen,
+  requestNew, requestWithBytes, requestSetExtension, requestExtension,
+  responseText, responseSetHeader, sseData, sseEvent,
+  isValidUtf8Bytes, decodeTextBytesStrict,
+  parseJsonAs, encodeJsonString,
+  get, post, put, delete, head, scope, with, mount, fallback, buildRouter, routerLayer,
 }
 use web.test.{
-    testClient, testClientWithHeader, testGet, testHead, testPostJson, testPostText,
-    testPutJson, testDelete, testRequest, testSend, testRespHeader, testRespJson,
+  testClient, testClientWithHeader, testGet, testHead, testPostJson, testPostText,
+  testPutJson, testDelete, testRequest, testSend, testRespHeader, testRespJson,
 }
 
 def assertEq(label: String, got: String, want: String): Void =
-    if (got != want) panic("FAIL [" + label + "]: got '" + got + "', want '" + want + "'") else ()
+  if (got != want) panic("FAIL [" + label + "]: got '" + got + "', want '" + want + "'") else ()
 
 def assertEqInt(label: String, got: Int, want: Int): Void =
-    if (got != want) panic("FAIL [" + label + "]: got " + intToStr(got) + ", want " + intToStr(want)) else ()
+  if (got != want) panic("FAIL [" + label + "]: got " + intToStr(got) + ", want " + intToStr(want)) else ()
 
 def assertTrue(label: String, cond: Bool): Void =
-    if (!cond) panic("FAIL [" + label + "]: expected true") else ()
+  if (!cond) panic("FAIL [" + label + "]: expected true") else ()
 
 // --- Zero-keyword Generic JSON & Query DTOs ---
 
 pub data Address {
-    city: String,
-    zip: Int,
+  city: String,
+  zip: Int,
 } : FromJson, ToJson, Eq
 
 pub data CreateUserReq {
-    name: String,
-    age: Int,
-    nickname: Option String,
-    addr: Address,
+  name: String,
+  age: Int,
+  nickname: Option String,
+  addr: Address,
 } : FromJson, ToJson, Eq
 
 pub data UserResp {
-    id: Int,
-    name: String,
-    age: Int,
-    tag: String,
+  id: Int,
+  name: String,
+  age: Int,
+  tag: String,
 } : FromJson, ToJson, Eq
 
 pub data SearchQuery {
-    page: Int,
-    active: Bool,
-    q: Option String,
+  page: Int,
+  active: Bool,
+  q: Option String,
 } : FromQuery, Eq
 
 pub data MyEvent {
-    First { label: Int },
-    Second { code: String },
+  First { label: Int },
+  Second { code: String },
 } : FromJson, ToJson, Eq
 
 pub data AppState {
-    AppState { env: String, subName: String }
+  AppState { env: String, subName: String }
 }
 
 pub data SubState {
-    SubState { label: String }
+  SubState { label: String }
 }
 
 // Custom static-dispatch Layer to verify tuple onion ordering
 pub data TraceLayer(String)
 
 instance Layer TraceLayer s {
-    def applyLayer(TraceLayer(tag), next) = (req: Request, st) -> {
-        let resp: Response = next(req, st);
-        let prev = match headersGet(resp.headers, "x-trace") {
-            Some(v) -> v + ",",
-            None -> "",
-        };
-        responseSetHeader(resp, "x-trace", prev + tag)
-    }
+  def applyLayer(TraceLayer(tag), next) = (req: Request, st) -> {
+    let resp: Response = next(req, st);
+    let prev = match headersGet(resp.headers, "x-trace") {
+      Some(v) -> v + ",",
+      None -> "",
+    };
+    responseSetHeader(resp, "x-trace", prev + tag)
+  }
 }
 
 // --- 0..6 Parameter Handlers using PR #96 Irrefutable Parameter Pattern Destructuring ---
@@ -93,39 +93,39 @@ def healthHandler(): String = "ok"
 def echoTextHandler(Text(body): Text): (Int, String) = (201, "echo:" + body)
 
 def getUserHandler(Path(uid): Path Int, State(app): State AppState): Result (Json UserResp) ApiError =
-    if (uid <= 0) Err(BadRequest("uid must be positive"))
-    else Ok(Json(UserResp { id: uid, name: "ada", age: 36, tag: app.env }))
+  if (uid <= 0) Err(BadRequest("uid must be positive"))
+  else Ok(Json(UserResp { id: uid, name: "ada", age: 36, tag: app.env }))
 
 def multiPathHandler(Path((uid, slug)): Path (Int, String)): String =
-    intToStr(uid) + ":" + slug
+  intToStr(uid) + ":" + slug
 
 def searchHandler(Query(sq): Query SearchQuery): String = {
-    let qStr = match sq.q { Some(v) -> v, None -> "*" };
-    intToStr(sq.page) + "|" + (if (sq.active) "1" else "0") + "|" + qStr
+  let qStr = match sq.q { Some(v) -> v, None -> "*" };
+  intToStr(sq.page) + "|" + (if (sq.active) "1" else "0") + "|" + qStr
 }
 
 // 6-argument handler: 5 FromRequestParts + 1 body-consuming FromRequest (Json) in final position!
 def updateUserHandler(
-    Bearer(tok): Bearer,
-    Path(uid): Path Int,
-    Query(sq): Query SearchQuery,
-    Header(hdrs): Header,
-    State(app): State AppState,
-    Json(body): Json CreateUserReq,
+  Bearer(tok): Bearer,
+  Path(uid): Path Int,
+  Query(sq): Query SearchQuery,
+  Header(hdrs): Header,
+  State(app): State AppState,
+  Json(body): Json CreateUserReq,
 ): Result (Json UserResp) ApiError = {
-    let custom = match headersGet(hdrs, "x-client") { Some(v) -> v, None -> "none" };
-    let nick = match body.nickname { Some(n) -> n, None -> "-" };
-    Ok(Json(UserResp {
-        id: uid,
-        name: body.name + "/" + nick,
-        age: body.age + sq.page,
-        tag: tok + "|" + custom + "|" + app.env + "|" + body.addr.city,
-    }))
+  let custom = match headersGet(hdrs, "x-client") { Some(v) -> v, None -> "none" };
+  let nick = match body.nickname { Some(n) -> n, None -> "-" };
+  Ok(Json(UserResp {
+    id: uid,
+    name: body.name + "/" + nick,
+    age: body.age + sq.page,
+    tag: tok + "|" + custom + "|" + app.env + "|" + body.addr.city,
+  }))
 }
 
 def optBearerHandler(Opt(tokOpt): Opt Bearer): String = match tokOpt {
-    Some(Bearer(t)) -> "auth:" + t,
-    None -> "anon",
+  Some(Bearer(t)) -> "auth:" + t,
+  None -> "anon",
 }
 
 def bytesHandler(Bytes(bs): Bytes): String = "len=" + intToStr(immArrayLen(bs))
@@ -137,376 +137,376 @@ def wildcardHandler(Path(rest): Path String): String = "wild:" + rest
 def customFallback(parts: RequestParts): (Int, String) = (404, "custom-404:" + parts.path)
 
 def testHeaders(): Void = {
-    let h0 = headersEmpty();
-    let h1 = headersSet(h0, "Content-Type", "application/json");
-    let h2 = headersAppend(h1, "Set-Cookie", "a=1");
-    let h3 = headersAppend(h2, "set-cookie", "b=2");
-    assertEqInt("hdr_len", headersLen(h3), 2);
-    assertEq("hdr_ci", match headersGet(h3, "content-type") { Some(v) -> v, None -> "" }, "application/json");
-    let cookies = headersGetAll(h3, "SET-COOKIE");
-    match cookies {
-        Cons(c1, Cons(c2, Nil)) -> {
-            assertEq("cookie1", c1, "a=1");
-            assertEq("cookie2", c2, "b=2")
-        },
-        _ -> panic("expected 2 cookies"),
-    };
-    let h4 = headersRemove(h3, "SET-COOKIE");
-    assertEqInt("hdr_removed", headersLen(h4), 1)
+  let h0 = headersEmpty();
+  let h1 = headersSet(h0, "Content-Type", "application/json");
+  let h2 = headersAppend(h1, "Set-Cookie", "a=1");
+  let h3 = headersAppend(h2, "set-cookie", "b=2");
+  assertEqInt("hdr_len", headersLen(h3), 2);
+  assertEq("hdr_ci", match headersGet(h3, "content-type") { Some(v) -> v, None -> "" }, "application/json");
+  let cookies = headersGetAll(h3, "SET-COOKIE");
+  match cookies {
+    Cons(c1, Cons(c2, Nil)) -> {
+      assertEq("cookie1", c1, "a=1");
+      assertEq("cookie2", c2, "b=2")
+    },
+    _ -> panic("expected 2 cookies"),
+  };
+  let h4 = headersRemove(h3, "SET-COOKIE");
+  assertEqInt("hdr_removed", headersLen(h4), 1)
 }
 
 def testGenericJsonErrors(): Void = {
-    let req0 = CreateUserReq {
-        name: "Ada",
-        age: 36,
-        nickname: None,
-        addr: Address { city: "London", zip: 10001 },
-    };
-    let encoded = encodeJsonString(req0);
-    match parseJsonAs(encoded) {
-        Ok(req1) -> assertTrue("json_roundtrip", req1 == req0),
-        Err(e) -> panic("json_roundtrip failed: " + e.path + " " + e.message),
-    };
-    // Missing nested field reports exact $.addr.zip path!
-    let badNested: Result CreateUserReq DecodeErr = parseJsonAs("{\"name\":\"Ada\",\"age\":36,\"addr\":{\"city\":\"London\"}}");
-    match badNested {
-        Err(e) -> assertEq("nested_err_path", e.path, "$.addr.zip"),
-        Ok(_) -> panic("expected missing $.addr.zip error"),
-    };
-    // Wrong type in nested field reports exact $.addr.zip path!
-    let badType: Result CreateUserReq DecodeErr = parseJsonAs("{\"name\":\"Ada\",\"age\":36,\"addr\":{\"city\":\"London\",\"zip\":\"nope\"}}");
-    match badType {
-        Err(e) -> assertEq("type_err_path", e.path, "$.addr.zip"),
-        Ok(_) -> panic("expected type error at $.addr.zip"),
-    };
-    // Generic Sum roundtrip + matched-tag error preservation (must NOT fall through to Second!)
-    let ev1 = First { label: 7 };
-    let ev2 = Second { code: "ok" };
-    match parseJsonAs(encodeJsonString(ev1)) {
-        Ok(d) -> assertTrue("sum_first_rt", d == ev1),
-        Err(e) -> panic("sum_first_rt failed: " + e.path + " " + e.message),
-    };
-    match parseJsonAs(encodeJsonString(ev2)) {
-        Ok(d) -> assertTrue("sum_second_rt", d == ev2),
-        Err(e) -> panic("sum_second_rt failed: " + e.path + " " + e.message),
-    };
-    let badSum: Result MyEvent DecodeErr = parseJsonAs("{\"First\":{\"label\":\"not-an-int\"}}");
-    match badSum {
-        Err(e) -> assertEq("sum_err_keeps_first_path", e.path, "$.First.label"),
-        Ok(_) -> panic("expected $.First.label decode error"),
-    }
+  let req0 = CreateUserReq {
+    name: "Ada",
+    age: 36,
+    nickname: None,
+    addr: Address { city: "London", zip: 10001 },
+  };
+  let encoded = encodeJsonString(req0);
+  match parseJsonAs(encoded) {
+    Ok(req1) -> assertTrue("json_roundtrip", req1 == req0),
+    Err(e) -> panic("json_roundtrip failed: " + e.path + " " + e.message),
+  };
+  // Missing nested field reports exact $.addr.zip path!
+  let badNested: Result CreateUserReq DecodeErr = parseJsonAs("{\"name\":\"Ada\",\"age\":36,\"addr\":{\"city\":\"London\"}}");
+  match badNested {
+    Err(e) -> assertEq("nested_err_path", e.path, "$.addr.zip"),
+    Ok(_) -> panic("expected missing $.addr.zip error"),
+  };
+  // Wrong type in nested field reports exact $.addr.zip path!
+  let badType: Result CreateUserReq DecodeErr = parseJsonAs("{\"name\":\"Ada\",\"age\":36,\"addr\":{\"city\":\"London\",\"zip\":\"nope\"}}");
+  match badType {
+    Err(e) -> assertEq("type_err_path", e.path, "$.addr.zip"),
+    Ok(_) -> panic("expected type error at $.addr.zip"),
+  };
+  // Generic Sum roundtrip + matched-tag error preservation (must NOT fall through to Second!)
+  let ev1 = First { label: 7 };
+  let ev2 = Second { code: "ok" };
+  match parseJsonAs(encodeJsonString(ev1)) {
+    Ok(d) -> assertTrue("sum_first_rt", d == ev1),
+    Err(e) -> panic("sum_first_rt failed: " + e.path + " " + e.message),
+  };
+  match parseJsonAs(encodeJsonString(ev2)) {
+    Ok(d) -> assertTrue("sum_second_rt", d == ev2),
+    Err(e) -> panic("sum_second_rt failed: " + e.path + " " + e.message),
+  };
+  let badSum: Result MyEvent DecodeErr = parseJsonAs("{\"First\":{\"label\":\"not-an-int\"}}");
+  match badSum {
+    Err(e) -> assertEq("sum_err_keeps_first_path", e.path, "$.First.label"),
+    Ok(_) -> panic("expected $.First.label decode error"),
+  }
 }
 
 def testRouterConflicts(): Void = {
-    assertTrue(
-        "dup_route",
-        match buildRouter((), [get("/a", healthHandler), get("/a", healthHandler)]) { Err(_) -> true, Ok(_) -> false },
-    );
-    assertTrue(
-        "conflict_param_name",
-        match buildRouter((), [get("/users/:id", healthHandler), get("/users/:uid/posts", healthHandler)]) {
-            Err(_) -> true,
-            Ok(_) -> false,
-        },
-    );
-    assertTrue(
-        "non_final_wildcard",
-        match buildRouter((), [get("/files/*path/extra", healthHandler)]) { Err(_) -> true, Ok(_) -> false },
-    );
-    // Duplicate fallback at the same prefix must fail buildRouter
-    assertTrue(
-        "dup_fallback",
-        match buildRouter((), [fallback(customFallback), fallback(customFallback)]) {
-            Err(_) -> true,
-            Ok(_) -> false,
-        },
-    )
+  assertTrue(
+    "dup_route",
+    match buildRouter((), [get("/a", healthHandler), get("/a", healthHandler)]) { Err(_) -> true, Ok(_) -> false },
+  );
+  assertTrue(
+    "conflict_param_name",
+    match buildRouter((), [get("/users/:id", healthHandler), get("/users/:uid/posts", healthHandler)]) {
+      Err(_) -> true,
+      Ok(_) -> false,
+    },
+  );
+  assertTrue(
+    "non_final_wildcard",
+    match buildRouter((), [get("/files/*path/extra", healthHandler)]) { Err(_) -> true, Ok(_) -> false },
+  );
+  // Duplicate fallback at the same prefix must fail buildRouter
+  assertTrue(
+    "dup_fallback",
+    match buildRouter((), [fallback(customFallback), fallback(customFallback)]) {
+      Err(_) -> true,
+      Ok(_) -> false,
+    },
+  )
 }
 
 def testScopedFallbackAndRegressions(): Void = {
-    // Scoped fallback inside /api must NOT leak to /unrelated
-    let router = match buildRouter((), [
-        get("/health", healthHandler),
-        head("/explicit-head", () -> "must-be-stripped"),
-        get("/empty204", () -> (204, "ignored-body")),
-        get("/flag/:flag", (Path(b): Path Bool) -> if (b) "yes" else "no"),
-        post("/text-strict", (Text(t): Text) -> "txt:" + t),
-        post("/bytes-raw", (Bytes(bs): Bytes) -> "rawlen=" + intToStr(immArrayLen(bs))),
-        get("/ext-multi", (parts: RequestParts) -> {
-            let ext = match requestExtension(parts, "trace") { Some(v) -> v, None -> "none" };
-            let vals = headersGetAll(parts.headers, "x-multi");
-            let joined = match vals {
-                Cons(a, Cons(b, Nil)) -> a + "+" + b,
-                _ -> "bad-multi",
-            };
-            ext + "|" + joined
-        }),
-        scope("/api", [
-            get("/ping", () -> "api-pong"),
-            fallback((parts: RequestParts) -> (404, "api-404:" + parts.path)),
-        ]),
-    ]) {
-        Ok(r) -> r,
-        Err(e) -> panic("scoped router failed: " + e),
-    };
-    let client = testClient(router);
+  // Scoped fallback inside /api must NOT leak to /unrelated
+  let router = match buildRouter((), [
+    get("/health", healthHandler),
+    head("/explicit-head", () -> "must-be-stripped"),
+    get("/empty204", () -> (204, "ignored-body")),
+    get("/flag/:flag", (Path(b): Path Bool) -> if (b) "yes" else "no"),
+    post("/text-strict", (Text(t): Text) -> "txt:" + t),
+    post("/bytes-raw", (Bytes(bs): Bytes) -> "rawlen=" + intToStr(immArrayLen(bs))),
+    get("/ext-multi", (parts: RequestParts) -> {
+      let ext = match requestExtension(parts, "trace") { Some(v) -> v, None -> "none" };
+      let vals = headersGetAll(parts.headers, "x-multi");
+      let joined = match vals {
+        Cons(a, Cons(b, Nil)) -> a + "+" + b,
+        _ -> "bad-multi",
+      };
+      ext + "|" + joined
+    }),
+    scope("/api", [
+      get("/ping", () -> "api-pong"),
+      fallback((parts: RequestParts) -> (404, "api-404:" + parts.path)),
+    ]),
+  ]) {
+    Ok(r) -> r,
+    Err(e) -> panic("scoped router failed: " + e),
+  };
+  let client = testClient(router);
 
-    assertEq("scoped_fb_hit", testGet(client, "/api/missing").bodyText, "api-404:/api/missing");
-    let rUnrel = testGet(client, "/unrelated");
-    assertEqInt("scoped_fb_no_leak_status", rUnrel.status, 404);
-    assertTrue("scoped_fb_no_leak_body", !strContains(rUnrel.bodyText, "api-404"));
+  assertEq("scoped_fb_hit", testGet(client, "/api/missing").bodyText, "api-404:/api/missing");
+  let rUnrel = testGet(client, "/unrelated");
+  assertEqInt("scoped_fb_no_leak_status", rUnrel.status, 404);
+  assertTrue("scoped_fb_no_leak_body", !strContains(rUnrel.bodyText, "api-404"));
 
-    // Outermost HEAD suppression on explicit HEAD, 404, 405, and 204 bodyless
-    let rExpHead = testHead(client, "/explicit-head");
-    assertEqInt("exp_head_200", rExpHead.status, 200);
-    assertEq("exp_head_empty", rExpHead.bodyText, "");
-    assertEq("exp_head_cl", match testRespHeader(rExpHead, "content-length") { Some(v) -> v, None -> "" }, "16");
+  // Outermost HEAD suppression on explicit HEAD, 404, 405, and 204 bodyless
+  let rExpHead = testHead(client, "/explicit-head");
+  assertEqInt("exp_head_200", rExpHead.status, 200);
+  assertEq("exp_head_empty", rExpHead.bodyText, "");
+  assertEq("exp_head_cl", match testRespHeader(rExpHead, "content-length") { Some(v) -> v, None -> "" }, "16");
 
-    let rHead404 = testHead(client, "/no-such-route");
-    assertEqInt("head_404_status", rHead404.status, 404);
-    assertEq("head_404_empty", rHead404.bodyText, "");
+  let rHead404 = testHead(client, "/no-such-route");
+  assertEqInt("head_404_status", rHead404.status, 404);
+  assertEq("head_404_empty", rHead404.bodyText, "");
 
-    let rHead405 = testHead(client, "/text-strict");
-    assertEqInt("head_405_status", rHead405.status, 405);
-    assertEq("head_405_empty", rHead405.bodyText, "");
+  let rHead405 = testHead(client, "/text-strict");
+  assertEqInt("head_405_status", rHead405.status, 405);
+  assertEq("head_405_empty", rHead405.bodyText, "");
 
-    let r204 = testGet(client, "/empty204");
-    assertEqInt("bodyless_204_status", r204.status, 204);
-    assertEq("bodyless_204_empty", r204.bodyText, "");
-    assertTrue("bodyless_204_no_cl", match testRespHeader(r204, "content-length") { None -> true, Some(_) -> false });
+  let r204 = testGet(client, "/empty204");
+  assertEqInt("bodyless_204_status", r204.status, 204);
+  assertEq("bodyless_204_empty", r204.bodyText, "");
+  assertTrue("bodyless_204_no_cl", match testRespHeader(r204, "content-length") { None -> true, Some(_) -> false });
 
-    // FromParam percent-decodes Bool & Int before parsing
-    assertEq("param_pct_bool", testGet(client, "/flag/%74rue").bodyText, "yes");
+  // FromParam percent-decodes Bool & Int before parsing
+  assertEq("param_pct_bool", testGet(client, "/flag/%74rue").bodyText, "yes");
 
-    // Multiline sseData & sseEvent sanitization (strips CR/LF from event name)
-    assertEq("sse_multiline", sseData("line1\nline2\r\nline3"), "data: line1\ndata: line2\ndata: line3\n\n");
-    assertEq("sse_event_multiline", sseEvent("ev\nInjected", "a\nb"), "event: evInjected\ndata: a\ndata: b\n\n");
+  // Multiline sseData & sseEvent sanitization (strips CR/LF from event name)
+  assertEq("sse_multiline", sseData("line1\nline2\r\nline3"), "data: line1\ndata: line2\ndata: line3\n\n");
+  assertEq("sse_event_multiline", sseEvent("ev\nInjected", "a\nb"), "event: evInjected\ndata: a\ndata: b\n\n");
 
-    // testSend preserves raw bodyBytes (with NUL), extensions, and multi-value headers
-    let nulArrMut = arrayNew(3, 0);
-    arraySet(nulArrMut, 0, 65);
-    arraySet(nulArrMut, 1, 0);
-    arraySet(nulArrMut, 2, 66);
-    let nulBytes = arrayFreeze(nulArrMut);
-    let rRawBytes = testSend(client, requestWithBytes(Post, "/bytes-raw", "", headersEmpty(), nulBytes));
-    assertEqInt("raw_bytes_200", rRawBytes.status, 200);
-    assertEq("raw_bytes_len3", rRawBytes.bodyText, "rawlen=3");
+  // testSend preserves raw bodyBytes (with NUL), extensions, and multi-value headers
+  let nulArrMut = arrayNew(3, 0);
+  arraySet(nulArrMut, 0, 65);
+  arraySet(nulArrMut, 1, 0);
+  arraySet(nulArrMut, 2, 66);
+  let nulBytes = arrayFreeze(nulArrMut);
+  let rRawBytes = testSend(client, requestWithBytes(Post, "/bytes-raw", "", headersEmpty(), nulBytes));
+  assertEqInt("raw_bytes_200", rRawBytes.status, 200);
+  assertEq("raw_bytes_len3", rRawBytes.bodyText, "rawlen=3");
 
-    // Text extractor rejects NUL bytes AND invalid UTF-8 (bare 0xFF, overlong, surrogates) with 400
-    let rTextNul = testSend(client, requestWithBytes(Post, "/text-strict", "", headersEmpty(), nulBytes));
-    assertEqInt("text_nul_400", rTextNul.status, 400);
+  // Text extractor rejects NUL bytes AND invalid UTF-8 (bare 0xFF, overlong, surrogates) with 400
+  let rTextNul = testSend(client, requestWithBytes(Post, "/text-strict", "", headersEmpty(), nulBytes));
+  assertEqInt("text_nul_400", rTextNul.status, 400);
 
-    let badUtf8Mut = arrayNew(1, 0);
-    arraySet(badUtf8Mut, 0, 0xFF);
-    let badUtf8 = arrayFreeze(badUtf8Mut);
-    assertTrue("utf8_reject_0xff", !isValidUtf8Bytes(badUtf8));
-    let rTextBadUtf8 = testSend(client, requestWithBytes(Post, "/text-strict", "", headersEmpty(), badUtf8));
-    assertEqInt("text_0xff_400", rTextBadUtf8.status, 400);
+  let badUtf8Mut = arrayNew(1, 0);
+  arraySet(badUtf8Mut, 0, 0xFF);
+  let badUtf8 = arrayFreeze(badUtf8Mut);
+  assertTrue("utf8_reject_0xff", !isValidUtf8Bytes(badUtf8));
+  let rTextBadUtf8 = testSend(client, requestWithBytes(Post, "/text-strict", "", headersEmpty(), badUtf8));
+  assertEqInt("text_0xff_400", rTextBadUtf8.status, 400);
 
-    let surrMut = arrayNew(3, 0);
-    arraySet(surrMut, 0, 0xED);
-    arraySet(surrMut, 1, 0xA0);
-    arraySet(surrMut, 2, 0x80);
-    assertTrue("utf8_reject_surrogate", !isValidUtf8Bytes(arrayFreeze(surrMut)));
+  let surrMut = arrayNew(3, 0);
+  arraySet(surrMut, 0, 0xED);
+  arraySet(surrMut, 1, 0xA0);
+  arraySet(surrMut, 2, 0x80);
+  assertTrue("utf8_reject_surrogate", !isValidUtf8Bytes(arrayFreeze(surrMut)));
 
-    // Scoped fallback longest-depth-first (depth 2 /:param/deeper beats depth 1 /fixed!)
-    let depthFbRouter = match buildRouter((), [
-        scope("/fixed", [
-            fallback((_: RequestParts) -> (404, "shallow-fixed")),
-        ]),
-        scope("/:param/deeper", [
-            fallback((parts: RequestParts) -> (404, "deep-param:" + parts.path)),
-        ]),
-    ]) {
-        Ok(r) -> r,
-        Err(e) -> panic("depth fb router failed: " + e),
-    };
-    let depthFbClient = testClient(depthFbRouter);
-    assertEq("fb_depth2_beats_static1", testGet(depthFbClient, "/fixed/deeper/missing").bodyText, "deep-param:/fixed/deeper/missing");
-    assertEq("fb_depth1_static", testGet(depthFbClient, "/fixed/other").bodyText, "shallow-fixed");
+  // Scoped fallback longest-depth-first (depth 2 /:param/deeper beats depth 1 /fixed!)
+  let depthFbRouter = match buildRouter((), [
+    scope("/fixed", [
+      fallback((_: RequestParts) -> (404, "shallow-fixed")),
+    ]),
+    scope("/:param/deeper", [
+      fallback((parts: RequestParts) -> (404, "deep-param:" + parts.path)),
+    ]),
+  ]) {
+    Ok(r) -> r,
+    Err(e) -> panic("depth fb router failed: " + e),
+  };
+  let depthFbClient = testClient(depthFbRouter);
+  assertEq("fb_depth2_beats_static1", testGet(depthFbClient, "/fixed/deeper/missing").bodyText, "deep-param:/fixed/deeper/missing");
+  assertEq("fb_depth1_static", testGet(depthFbClient, "/fixed/other").bodyText, "shallow-fixed");
 
-    // 205 Reset Content forces BodyEmpty with Content-Length: 0 for HTTP/1.1 framing
-    let r205Router = match buildRouter((), [get("/reset", () -> (205, "ignored"))]) {
-        Ok(r) -> r,
-        Err(e) -> panic(e),
-    };
-    let r205 = testGet(testClient(r205Router), "/reset");
-    assertEqInt("core_205_status", r205.status, 205);
-    assertEq("core_205_empty", r205.bodyText, "");
-    assertEq("core_205_cl0", match testRespHeader(r205, "content-length") { Some(v) -> v, None -> "" }, "0");
+  // 205 Reset Content forces BodyEmpty with Content-Length: 0 for HTTP/1.1 framing
+  let r205Router = match buildRouter((), [get("/reset", () -> (205, "ignored"))]) {
+    Ok(r) -> r,
+    Err(e) -> panic(e),
+  };
+  let r205 = testGet(testClient(r205Router), "/reset");
+  assertEqInt("core_205_status", r205.status, 205);
+  assertEq("core_205_empty", r205.bodyText, "");
+  assertEq("core_205_cl0", match testRespHeader(r205, "content-length") { Some(v) -> v, None -> "" }, "0");
 
-    // Multi-value headers + extensions preserved through testSend
-    let defaultMulti = testClientWithHeader(client, "x-multi", "default");
-    let overrideH = headersAppend(headersAppend(headersEmpty(), "x-multi", "one"), "x-multi", "two");
-    let reqWithExt = requestSetExtension(requestNew(Get, "/ext-multi", "", overrideH, ""), "trace", "t-99");
-    let rExtMulti = testSend(defaultMulti, reqWithExt);
-    assertEq("test_send_ext_multi", rExtMulti.bodyText, "t-99|one+two")
+  // Multi-value headers + extensions preserved through testSend
+  let defaultMulti = testClientWithHeader(client, "x-multi", "default");
+  let overrideH = headersAppend(headersAppend(headersEmpty(), "x-multi", "one"), "x-multi", "two");
+  let reqWithExt = requestSetExtension(requestNew(Get, "/ext-multi", "", overrideH, ""), "trace", "t-99");
+  let rExtMulti = testSend(defaultMulti, reqWithExt);
+  assertEq("test_send_ext_multi", rExtMulti.bodyText, "t-99|one+two")
 }
 
 def testRouterAndTestClient(): Void = {
-    let appState = AppState { env: "prod", subName: "admin" };
-    let routes: List (Route AppState) = [
-        get("/health", healthHandler),
-        post("/echo", echoTextHandler),
-        post("/bytes", bytesHandler),
-        get("/opt", optBearerHandler),
-        get("/search", searchHandler),
-        get("/users/me", () -> "static-me"),
-        get("/users/:uid", getUserHandler),
-        put("/users/:uid", updateUserHandler),
-        get("/users/:uid/items/:slug", multiPathHandler),
-        get("/files/*path", wildcardHandler),
-        scope("/api/v1", [
-            with((TraceLayer("outer"), TraceLayer("inner")), [
-                get("/ping", () -> "pong"),
-            ]),
-        ]),
-        mount("/admin", (s: AppState) -> SubState { label: s.subName }, [
-            get("/info", subStateHandler),
-        ]),
-        fallback(customFallback),
-    ];
-    let router = match buildRouter(appState, routes) {
-        Ok(r) -> r,
-        Err(e) -> panic("buildRouter failed: " + e),
-    };
-    let client = testClient(router);
+  let appState = AppState { env: "prod", subName: "admin" };
+  let routes: List (Route AppState) = [
+    get("/health", healthHandler),
+    post("/echo", echoTextHandler),
+    post("/bytes", bytesHandler),
+    get("/opt", optBearerHandler),
+    get("/search", searchHandler),
+    get("/users/me", () -> "static-me"),
+    get("/users/:uid", getUserHandler),
+    put("/users/:uid", updateUserHandler),
+    get("/users/:uid/items/:slug", multiPathHandler),
+    get("/files/*path", wildcardHandler),
+    scope("/api/v1", [
+      with((TraceLayer("outer"), TraceLayer("inner")), [
+        get("/ping", () -> "pong"),
+      ]),
+    ]),
+    mount("/admin", (s: AppState) -> SubState { label: s.subName }, [
+      get("/info", subStateHandler),
+    ]),
+    fallback(customFallback),
+  ];
+  let router = match buildRouter(appState, routes) {
+    Ok(r) -> r,
+    Err(e) -> panic("buildRouter failed: " + e),
+  };
+  let client = testClient(router);
 
-    // 0-arg GET
-    let rHealth = testGet(client, "/health");
-    assertEqInt("health_status", rHealth.status, 200);
-    assertEq("health_body", rHealth.bodyText, "ok");
+  // 0-arg GET
+  let rHealth = testGet(client, "/health");
+  assertEqInt("health_status", rHealth.status, 200);
+  assertEq("health_body", rHealth.bodyText, "ok");
 
-    // Automatic HEAD fallback to GET (preserves Content-Length, strips body)
-    let rHead = testHead(client, "/health");
-    assertEqInt("head_status", rHead.status, 200);
-    assertEq("head_body_empty", rHead.bodyText, "");
-    assertEq("head_cl", match testRespHeader(rHead, "content-length") { Some(v) -> v, None -> "" }, "2");
+  // Automatic HEAD fallback to GET (preserves Content-Length, strips body)
+  let rHead = testHead(client, "/health");
+  assertEqInt("head_status", rHead.status, 200);
+  assertEq("head_body_empty", rHead.bodyText, "");
+  assertEq("head_cl", match testRespHeader(rHead, "content-length") { Some(v) -> v, None -> "" }, "2");
 
-    // Automatic 405 Method Not Allowed + Allow header
-    let r405 = testDelete(client, "/health");
-    assertEqInt("405_status", r405.status, 405);
-    let allow = match testRespHeader(r405, "allow") { Some(v) -> v, None -> "" };
-    assertTrue("405_allow_get", strContains(allow, "GET"));
-    assertTrue("405_allow_head", strContains(allow, "HEAD"));
+  // Automatic 405 Method Not Allowed + Allow header
+  let r405 = testDelete(client, "/health");
+  assertEqInt("405_status", r405.status, 405);
+  let allow = match testRespHeader(r405, "allow") { Some(v) -> v, None -> "" };
+  assertTrue("405_allow_get", strContains(allow, "GET"));
+  assertTrue("405_allow_head", strContains(allow, "HEAD"));
 
-    // Static priority over :param (/users/me vs /users/:uid)
-    let rMe = testGet(client, "/users/me");
-    assertEq("static_over_param", rMe.bodyText, "static-me");
+  // Static priority over :param (/users/me vs /users/:uid)
+  let rMe = testGet(client, "/users/me");
+  assertEq("static_over_param", rMe.bodyText, "static-me");
 
-    // 2-arg handler with Path Int + State (including percent-encoded Int /users/%34%32)
-    let rUser = testGet(client, "/users/%34%32");
-    assertEqInt("user_status", rUser.status, 200);
-    let uRes: Result UserResp DecodeErr = testRespJson(rUser);
-    match uRes {
-        Ok(u) -> {
-            assertEqInt("user_id", u.id, 42);
-            assertEq("user_tag", u.tag, "prod")
-        },
-        Err(e) -> panic("user json decode failed: " + e.message),
-    };
+  // 2-arg handler with Path Int + State (including percent-encoded Int /users/%34%32)
+  let rUser = testGet(client, "/users/%34%32");
+  assertEqInt("user_status", rUser.status, 200);
+  let uRes: Result UserResp DecodeErr = testRespJson(rUser);
+  match uRes {
+    Ok(u) -> {
+      assertEqInt("user_id", u.id, 42);
+      assertEq("user_tag", u.tag, "prod")
+    },
+    Err(e) -> panic("user json decode failed: " + e.message),
+  };
 
-    // Handler returning Err(BadRequest)
-    let rBadUid = testGet(client, "/users/0");
-    assertEqInt("bad_uid_400", rBadUid.status, 400);
+  // Handler returning Err(BadRequest)
+  let rBadUid = testGet(client, "/users/0");
+  assertEqInt("bad_uid_400", rBadUid.status, 400);
 
-    // Multi-param tuple Path((uid, slug))
-    let rMulti = testGet(client, "/users/7/items/hello%20world");
-    assertEq("multi_path", rMulti.bodyText, "7:hello world");
+  // Multi-param tuple Path((uid, slug))
+  let rMulti = testGet(client, "/users/7/items/hello%20world");
+  assertEq("multi_path", rMulti.bodyText, "7:hello world");
 
-    // Wildcard route
-    let rWild = testGet(client, "/files/a/b/c.txt");
-    assertEq("wildcard", rWild.bodyText, "wild:a/b/c.txt");
+  // Wildcard route
+  let rWild = testGet(client, "/files/a/b/c.txt");
+  assertEq("wildcard", rWild.bodyText, "wild:a/b/c.txt");
 
-    // Generic FromQuery
-    let rSearch = testGet(client, "/search?page=3&active=true&q=sidra+web");
-    assertEq("query_ok", rSearch.bodyText, "3|1|sidra web");
+  // Generic FromQuery
+  let rSearch = testGet(client, "/search?page=3&active=true&q=sidra+web");
+  assertEq("query_ok", rSearch.bodyText, "3|1|sidra web");
 
-    // 6-arg handler: Bearer + Path + Query + Header + State + Json
-    let putHdrs = headersSet(
-        headersSet(
-            headersSet(headersEmpty(), "authorization", "Bearer tok-99"),
-            "x-client",
-            "cli",
-        ),
-        "content-type",
-        "application/json",
-    );
-    let rPut = testRequest(
-        client,
-        Put,
-        "/users/9?page=2&active=1",
-        putHdrs,
-        "{\"name\":\"Grace\",\"age\":40,\"nickname\":\"hopper\",\"addr\":{\"city\":\"NYC\",\"zip\":10001}}",
-    );
-    assertEqInt("put6_status", rPut.status, 200);
-    let putRes: Result UserResp DecodeErr = testRespJson(rPut);
-    match putRes {
-        Ok(u) -> {
-            assertEqInt("put6_id", u.id, 9);
-            assertEq("put6_name", u.name, "Grace/hopper");
-            assertEqInt("put6_age", u.age, 42);
-            assertEq("put6_tag", u.tag, "tok-99|cli|prod|NYC")
-        },
-        Err(e) -> panic("put6 json failed: " + e.message),
-    };
+  // 6-arg handler: Bearer + Path + Query + Header + State + Json
+  let putHdrs = headersSet(
+    headersSet(
+      headersSet(headersEmpty(), "authorization", "Bearer tok-99"),
+      "x-client",
+      "cli",
+    ),
+    "content-type",
+    "application/json",
+  );
+  let rPut = testRequest(
+    client,
+    Put,
+    "/users/9?page=2&active=1",
+    putHdrs,
+    "{\"name\":\"Grace\",\"age\":40,\"nickname\":\"hopper\",\"addr\":{\"city\":\"NYC\",\"zip\":10001}}",
+  );
+  assertEqInt("put6_status", rPut.status, 200);
+  let putRes: Result UserResp DecodeErr = testRespJson(rPut);
+  match putRes {
+    Ok(u) -> {
+      assertEqInt("put6_id", u.id, 9);
+      assertEq("put6_name", u.name, "Grace/hopper");
+      assertEqInt("put6_age", u.age, 42);
+      assertEq("put6_tag", u.tag, "tok-99|cli|prod|NYC")
+    },
+    Err(e) -> panic("put6 json failed: " + e.message),
+  };
 
-    // 6-arg handler rejects invalid JSON field with 422 + $.addr.zip path
-    let rPut422 = testRequest(
-        client,
-        Put,
-        "/users/9?page=2&active=1",
-        putHdrs,
-        "{\"name\":\"Grace\",\"age\":40,\"addr\":{\"city\":\"NYC\"}}",
-    );
-    assertEqInt("put6_422", rPut422.status, 422);
-    assertTrue("put6_422_path", strContains(rPut422.bodyText, "$.addr.zip"));
+  // 6-arg handler rejects invalid JSON field with 422 + $.addr.zip path
+  let rPut422 = testRequest(
+    client,
+    Put,
+    "/users/9?page=2&active=1",
+    putHdrs,
+    "{\"name\":\"Grace\",\"age\":40,\"addr\":{\"city\":\"NYC\"}}",
+  );
+  assertEqInt("put6_422", rPut422.status, 422);
+  assertTrue("put6_422_path", strContains(rPut422.bodyText, "$.addr.zip"));
 
-    // Opt(Bearer) extractor
-    assertEq("opt_none", testGet(client, "/opt").bodyText, "anon");
-    let authClient = testClientWithHeader(client, "authorization", "Bearer secret-1");
-    assertEq("opt_some", testGet(authClient, "/opt").bodyText, "auth:secret-1");
+  // Opt(Bearer) extractor
+  assertEq("opt_none", testGet(client, "/opt").bodyText, "anon");
+  let authClient = testClientWithHeader(client, "authorization", "Bearer secret-1");
+  assertEq("opt_some", testGet(authClient, "/opt").bodyText, "auth:secret-1");
 
-    // Text & Bytes body extractors
-    let rEcho = testPostText(client, "/echo", "hello");
-    assertEqInt("echo_201", rEcho.status, 201);
-    assertEq("echo_text", rEcho.bodyText, "echo:hello");
-    assertEq("bytes_len", testPostText(client, "/bytes", "abcdef").bodyText, "len=6");
+  // Text & Bytes body extractors
+  let rEcho = testPostText(client, "/echo", "hello");
+  assertEqInt("echo_201", rEcho.status, 201);
+  assertEq("echo_text", rEcho.bodyText, "echo:hello");
+  assertEq("bytes_len", testPostText(client, "/bytes", "abcdef").bodyText, "len=6");
 
-    // Scope + heterogeneous tuple Layer (outer, inner): response unwinds inner then outer
-    let rPing = testGet(client, "/api/v1/ping");
-    assertEq("scope_body", rPing.bodyText, "pong");
-    assertEq("layer_onion", match testRespHeader(rPing, "x-trace") { Some(v) -> v, None -> "" }, "inner,outer");
+  // Scope + heterogeneous tuple Layer (outer, inner): response unwinds inner then outer
+  let rPing = testGet(client, "/api/v1/ping");
+  assertEq("scope_body", rPing.bodyText, "pong");
+  assertEq("layer_onion", match testRespHeader(rPing, "x-trace") { Some(v) -> v, None -> "" }, "inner,outer");
 
-    // Mount with state projection
-    let rAdmin = testGet(client, "/admin/info");
-    assertEq("mount_body", rAdmin.bodyText, "sub:admin");
+  // Mount with state projection
+  let rAdmin = testGet(client, "/admin/info");
+  assertEq("mount_body", rAdmin.bodyText, "sub:admin");
 
-    // Custom fallback
-    let r404 = testGet(client, "/missing/path");
-    assertEqInt("fallback_404", r404.status, 404);
-    assertEq("fallback_body", r404.bodyText, "custom-404:/missing/path");
+  // Custom fallback
+  let r404 = testGet(client, "/missing/path");
+  assertEqInt("fallback_404", r404.status, 404);
+  assertEq("fallback_body", r404.bodyText, "custom-404:/missing/path");
 
-    // Parallel Send verification: dispatch concurrently across worker threads via parMap
-    let ids = [1, 2, 3, 4, 5, 6, 7, 8];
-    let statuses = parMap(ids, id -> testGet(client, "/users/" + intToStr(id)).status);
-    let cur = cell statuses;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-        match @cur {
-            Nil -> (),
-            Cons(st, rest) -> {
-                assertEqInt("par_status", st, 200);
-                cur <- rest
-            },
-        }
+  // Parallel Send verification: dispatch concurrently across worker threads via parMap
+  let ids = [1, 2, 3, 4, 5, 6, 7, 8];
+  let statuses = parMap(ids, id -> testGet(client, "/users/" + intToStr(id)).status);
+  let cur = cell statuses;
+  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
+    match @cur {
+      Nil -> (),
+      Cons(st, rest) -> {
+        assertEqInt("par_status", st, 200);
+        cur <- rest
+      },
     }
+  }
 }
 
 pub def main(): Void = {
-    testHeaders();
-    testGenericJsonErrors();
-    testRouterConflicts();
-    testScopedFallbackAndRegressions();
-    testRouterAndTestClient();
-    printLn("PASS [test_core_router]")
+  testHeaders();
+  testGenericJsonErrors();
+  testRouterConflicts();
+  testScopedFallbackAndRegressions();
+  testRouterAndTestClient();
+  printLn("PASS [test_core_router]")
 }

@@ -14,10 +14,10 @@
 use std.bytes.{bytesNew, bytesPushByte, bytesToString as stdBytesToString, bytesZeroed, bytesGet, bytesSet}
 use std.str.{intToStr, strContains}
 use std.conc.{
-    AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
-    chanTryRecv,
-    Fiber, fiberSpawn, fiberAwait, fiberWaitAll,
-    spawn,
+  AtomicInt, atomicNew, atomicLoad, atomicStore, atomicAdd,
+  chanTryRecv,
+  Fiber, fiberSpawn, fiberAwait, fiberWaitAll,
+  spawn,
 }
 use sys.fs.{mkdirAll, writeFile, writeFileBytes, removeDirAll, removeFile}
 use sys.net.{TcpStream, tcpConnect, tcpWrite, tcpWriteBytes, tcpReadBytes, tcpSetReadTimeout, tcpClose}
@@ -26,1741 +26,1741 @@ use sys.time.{nowMs, monotonicMs, sleepMs}
 use compress.{MkBytes as CompMkBytes, bytesFromString, gzipCompressLevel, gzipDecompress, bytesToString}
 use net.ws.{WsText, WsPing, WsPong, WsClose, wsConnect, wsSendTextMasked, wsRecv, wsSendClose, wsClose}
 use web.core.{
-    RequestParts, Response, BodyFile, Json, Path, Text, Bytes,
-    WsFrameText, WsFrameBinary, WsFramePing, WsFrameClose, UpgradeConn,
-    FromJson, ToJson,
-    headersEmpty, headersGet, headersSet, isValidUtf8Bytes, stringToImmBytes,
-    responseEmpty, responseText, responseSetHeader, sseResponse, sseStream, sseData, sseEvent,
-    get, post, head, with, buildRouter, routerLayer,
+  RequestParts, Response, BodyFile, Json, Path, Text, Bytes,
+  WsFrameText, WsFrameBinary, WsFramePing, WsFrameClose, UpgradeConn,
+  FromJson, ToJson,
+  headersEmpty, headersGet, headersSet, isValidUtf8Bytes, stringToImmBytes,
+  responseEmpty, responseText, responseSetHeader, sseResponse, sseStream, sseData, sseEvent,
+  get, post, head, with, buildRouter, routerLayer,
 }
 use web.layer.{gzipLayer, signBearerToken, bearerAuthLayer, corsLayerDefault}
 use web.request_id.{uuidV7RequestIdLayer}
 use web.server.{
-    ServerConfig, ShutdownStatus, ShutdownClean, ShutdownTimedOut,
-    serverConfig, startServer, runningServerPort, stopServer, stopServerGraceful,
-    staticDirRoute, wsUpgrade, nextChunkBufCap, utf8TruncateBytes, staticSha256Hex,
+  ServerConfig, ShutdownStatus, ShutdownClean, ShutdownTimedOut,
+  serverConfig, startServer, runningServerPort, stopServer, stopServerGraceful,
+  staticDirRoute, wsUpgrade, nextChunkBufCap, utf8TruncateBytes, staticSha256Hex,
 }
 use web.proto.{findHeaderEnd}
 
 def assertEq(label: String, got: String, want: String): Void =
-    if (got != want) panic("FAIL [" + label + "]: got '" + got + "', want '" + want + "'") else ()
+  if (got != want) panic("FAIL [" + label + "]: got '" + got + "', want '" + want + "'") else ()
 
 def assertTrue(label: String, cond: Bool): Void =
-    if (!cond) panic("FAIL [" + label + "]: expected true") else ()
+  if (!cond) panic("FAIL [" + label + "]: expected true") else ()
 
 pub data EchoReq {
-    msg: String,
-    n: Int,
+  msg: String,
+  n: Int,
 } : FromJson, ToJson
 
 pub data EchoResp {
-    echo: String,
-    doubled: Int,
+  echo: String,
+  doubled: Int,
 } : FromJson, ToJson
 
 def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
-    let cap = cell 4096;
-    let buf = cell arrayNew(4096, 0);
-    let len = cell 0;
-    let tmp = bytesZeroed(4096);
-    let done = cell false;
-    while (!@done) {
-        match tcpReadBytes(stream, tmp, 4096) {
-            Err(_) -> done <- true,
-            Ok(n) ->
-                if (n <= 0) {
-                    done <- true
-                } else {
-                    let need = @len + n;
-                    if (need > @cap) {
-                        let nc = cell @cap;
-                        while (@nc < need) { nc <- @nc * 2 };
-                        let nextArr = arrayNew(@nc, 0);
-                        let oldArr = @buf;
-                        let curLen = @len;
-                        let k = cell 0;
-                        while (@k < curLen) {
-                            arraySet(nextArr, @k, arrayGet(oldArr, @k));
-                            k <- @k + 1
-                        };
-                        buf <- nextArr;
-                        cap <- @nc
-                    } else ();
-                    let dst = @buf;
-                    let base = @len;
-                    let i = cell 0;
-                    while (@i < n) {
-                        arraySet(dst, base + @i, bytesGet(tmp, @i));
-                        i <- @i + 1
-                    };
-                    len <- base + n
-                },
-        }
-    };
-    let finalLen = @len;
-    let src = @buf;
-    let out = arrayNew(finalLen, 0);
-    let i = cell 0;
-    while (@i < finalLen) {
-        arraySet(out, @i, arrayGet(src, @i));
-        i <- @i + 1
-    };
-    arrayFreeze(out)
+  let cap = cell 4096;
+  let buf = cell arrayNew(4096, 0);
+  let len = cell 0;
+  let tmp = bytesZeroed(4096);
+  let done = cell false;
+  while (!@done) {
+    match tcpReadBytes(stream, tmp, 4096) {
+      Err(_) -> done <- true,
+      Ok(n) ->
+        if (n <= 0) {
+          done <- true
+        } else {
+          let need = @len + n;
+          if (need > @cap) {
+            let nc = cell @cap;
+            while (@nc < need) { nc <- @nc * 2 };
+            let nextArr = arrayNew(@nc, 0);
+            let oldArr = @buf;
+            let curLen = @len;
+            let k = cell 0;
+            while (@k < curLen) {
+              arraySet(nextArr, @k, arrayGet(oldArr, @k));
+              k <- @k + 1
+            };
+            buf <- nextArr;
+            cap <- @nc
+          } else ();
+          let dst = @buf;
+          let base = @len;
+          let i = cell 0;
+          while (@i < n) {
+            arraySet(dst, base + @i, bytesGet(tmp, @i));
+            i <- @i + 1
+          };
+          len <- base + n
+        },
+    }
+  };
+  let finalLen = @len;
+  let src = @buf;
+  let out = arrayNew(finalLen, 0);
+  let i = cell 0;
+  while (@i < finalLen) {
+    arraySet(out, @i, arrayGet(src, @i));
+    i <- @i + 1
+  };
+  arrayFreeze(out)
 }
 
 def immToStr(bs: ImmArray Int): String = {
-    let n = immArrayLen(bs);
-    let out = bytesNew();
-    let i = cell 0;
-    while (@i < n) {
-        bytesPushByte(out, immArrayGet(bs, @i) & 255);
-        i <- @i + 1
-    };
-    stdBytesToString(out)
+  let n = immArrayLen(bs);
+  let out = bytesNew();
+  let i = cell 0;
+  while (@i < n) {
+    bytesPushByte(out, immArrayGet(bs, @i) & 255);
+    i <- @i + 1
+  };
+  stdBytesToString(out)
 }
 
 def immSliceToStr(bs: ImmArray Int, start: Int, endExcl: Int): String = {
-    let out = bytesNew();
-    let i = cell start;
-    while (@i < endExcl) {
-        bytesPushByte(out, immArrayGet(bs, @i) & 255);
-        i <- @i + 1
-    };
-    stdBytesToString(out)
+  let out = bytesNew();
+  let i = cell start;
+  while (@i < endExcl) {
+    bytesPushByte(out, immArrayGet(bs, @i) & 255);
+    i <- @i + 1
+  };
+  stdBytesToString(out)
 }
 
 def findHeaderEndBytes(bs: ImmArray Int): Int = {
-    let n = immArrayLen(bs);
-    let i = cell 0;
-    let found = cell -1;
-    while (@i + 3 < n && @found < 0) {
-        if (
-            immArrayGet(bs, @i) == 13
-            && immArrayGet(bs, @i + 1) == 10
-            && immArrayGet(bs, @i + 2) == 13
-            && immArrayGet(bs, @i + 3) == 10
-        ) {
-            found <- @i + 4
-        } else ();
-        i <- @i + 1
-    };
-    @found
+  let n = immArrayLen(bs);
+  let i = cell 0;
+  let found = cell -1;
+  while (@i + 3 < n && @found < 0) {
+    if (
+      immArrayGet(bs, @i) == 13
+      && immArrayGet(bs, @i + 1) == 10
+      && immArrayGet(bs, @i + 2) == 13
+      && immArrayGet(bs, @i + 3) == 10
+    ) {
+      found <- @i + 4
+    } else ();
+    i <- @i + 1
+  };
+  @found
 }
 
 def sendRawOnce(port: Int, rawReq: String): ImmArray Int = {
-    let s = match tcpConnect("127.0.0.1", port) {
-        Ok(st) -> st,
-        Err(e) -> panic("tcpConnect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(s, 3000);
-    match tcpWrite(s, rawReq) {
-        Ok(_) -> (),
-        Err(e) -> panic("tcpWrite failed: " + e),
-    };
-    let resp = readAllBytesFromStream(s);
-    tcpClose(s);
-    resp
+  let s = match tcpConnect("127.0.0.1", port) {
+    Ok(st) -> st,
+    Err(e) -> panic("tcpConnect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(s, 3000);
+  match tcpWrite(s, rawReq) {
+    Ok(_) -> (),
+    Err(e) -> panic("tcpWrite failed: " + e),
+  };
+  let resp = readAllBytesFromStream(s);
+  tcpClose(s);
+  resp
 }
 
 def readOneHttpResponse(stream: TcpStream): String = {
-    let out = bytesNew();
-    let tmp = bytesZeroed(4096);
-    let done = cell false;
-    let accum = cell "";
-    while (!@done) {
-        let cur = @accum;
-        let he = findHeaderEnd(cur);
-        if (he >= 4) {
-            // Find Content-Length in headers (simple test helper)
-            let head = strSlice(cur, 0, he);
-            let bodyHave = strLen(cur) - he;
-            let clKey = "content-length: ";
-            let n = strLen(head);
-            let kLen = strLen(clKey);
-            let foundCl = cell -1;
-            let i = cell 0;
-            while (@i <= n - kLen && @foundCl < 0) {
-                if (strSlice(head, @i, @i + kLen) == clKey) {
-                    let j = cell (@i + kLen);
-                    let val = cell 0;
-                    while (@j < n && strByteAt(head, @j) >= 48 && strByteAt(head, @j) <= 57) {
-                        val <- @val * 10 + (strByteAt(head, @j) - 48);
-                        j <- @j + 1
-                    };
-                    foundCl <- @val
-                } else ();
-                i <- @i + 1
-            };
-            if (@foundCl >= 0 && bodyHave >= @foundCl) {
-                done <- true
-            } else if (@foundCl < 0) {
-                done <- true
-            } else ()
+  let out = bytesNew();
+  let tmp = bytesZeroed(4096);
+  let done = cell false;
+  let accum = cell "";
+  while (!@done) {
+    let cur = @accum;
+    let he = findHeaderEnd(cur);
+    if (he >= 4) {
+      // Find Content-Length in headers (simple test helper)
+      let head = strSlice(cur, 0, he);
+      let bodyHave = strLen(cur) - he;
+      let clKey = "content-length: ";
+      let n = strLen(head);
+      let kLen = strLen(clKey);
+      let foundCl = cell -1;
+      let i = cell 0;
+      while (@i <= n - kLen && @foundCl < 0) {
+        if (strSlice(head, @i, @i + kLen) == clKey) {
+          let j = cell (@i + kLen);
+          let val = cell 0;
+          while (@j < n && strByteAt(head, @j) >= 48 && strByteAt(head, @j) <= 57) {
+            val <- @val * 10 + (strByteAt(head, @j) - 48);
+            j <- @j + 1
+          };
+          foundCl <- @val
         } else ();
-        if (!@done) {
-            match tcpReadBytes(stream, tmp, 4096) {
-                Err(_) -> done <- true,
-                Ok(n) ->
-                    if (n <= 0) {
-                        done <- true
-                    } else {
-                        let k = cell 0;
-                        while (@k < n) {
-                            bytesPushByte(out, bytesGet(tmp, @k));
-                            k <- @k + 1
-                        };
-                        accum <- stdBytesToString(out)
-                    },
-            }
-        } else ()
-    };
-    @accum
+        i <- @i + 1
+      };
+      if (@foundCl >= 0 && bodyHave >= @foundCl) {
+        done <- true
+      } else if (@foundCl < 0) {
+        done <- true
+      } else ()
+    } else ();
+    if (!@done) {
+      match tcpReadBytes(stream, tmp, 4096) {
+        Err(_) -> done <- true,
+        Ok(n) ->
+          if (n <= 0) {
+            done <- true
+          } else {
+            let k = cell 0;
+            while (@k < n) {
+              bytesPushByte(out, bytesGet(tmp, @k));
+              k <- @k + 1
+            };
+            accum <- stdBytesToString(out)
+          },
+      }
+    } else ()
+  };
+  @accum
 }
 
 def extractHeaderLineValue(rawResp: String, lowerKeyPrefix: String): String = {
-    let n = strLen(rawResp);
-    let pLen = strLen(lowerKeyPrefix);
-    let i = cell 0;
-    let res = cell "";
-    while (@i <= n - pLen && strLen(@res) == 0) {
-        if (strSlice(rawResp, @i, @i + pLen) == lowerKeyPrefix) {
-            let j = cell (@i + pLen);
-            while (@j < n && strByteAt(rawResp, @j) != 13 && strByteAt(rawResp, @j) != 10) {
-                j <- @j + 1
-            };
-            res <- strSlice(rawResp, @i + pLen, @j)
-        } else ();
-        i <- @i + 1
-    };
-    @res
+  let n = strLen(rawResp);
+  let pLen = strLen(lowerKeyPrefix);
+  let i = cell 0;
+  let res = cell "";
+  while (@i <= n - pLen && strLen(@res) == 0) {
+    if (strSlice(rawResp, @i, @i + pLen) == lowerKeyPrefix) {
+      let j = cell (@i + pLen);
+      while (@j < n && strByteAt(rawResp, @j) != 13 && strByteAt(rawResp, @j) != 10) {
+        j <- @j + 1
+      };
+      res <- strSlice(rawResp, @i + pLen, @j)
+    } else ();
+    i <- @i + 1
+  };
+  @res
 }
 
 def sendRawBytesOnce(port: Int, rawBytes: ImmArray Int): ImmArray Int = {
-    let s = match tcpConnect("127.0.0.1", port) {
-        Ok(st) -> st,
-        Err(e) -> panic("tcpConnect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(s, 3000);
-    let n = immArrayLen(rawBytes);
-    let p = bytesZeroed(n);
-    let i = cell 0;
-    while (@i < n) {
-        bytesSet(p, @i, immArrayGet(rawBytes, @i) & 255);
-        i <- @i + 1
-    };
-    match tcpWriteBytes(s, p, n) {
-        Ok(_) -> (),
-        Err(e) -> panic("tcpWriteBytes failed: " + e),
-    };
-    let resp = readAllBytesFromStream(s);
-    tcpClose(s);
-    resp
+  let s = match tcpConnect("127.0.0.1", port) {
+    Ok(st) -> st,
+    Err(e) -> panic("tcpConnect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(s, 3000);
+  let n = immArrayLen(rawBytes);
+  let p = bytesZeroed(n);
+  let i = cell 0;
+  while (@i < n) {
+    bytesSet(p, @i, immArrayGet(rawBytes, @i) & 255);
+    i <- @i + 1
+  };
+  match tcpWriteBytes(s, p, n) {
+    Ok(_) -> (),
+    Err(e) -> panic("tcpWriteBytes failed: " + e),
+  };
+  let resp = readAllBytesFromStream(s);
+  tcpClose(s);
+  resp
 }
 
 def wsWriteRawClientFrame(
-    stream: TcpStream,
-    fin: Bool,
-    opcode: Int,
-    masked: Bool,
-    payload: String,
+  stream: TcpStream,
+  fin: Bool,
+  opcode: Int,
+  masked: Bool,
+  payload: String,
 ): Void = {
-    let plen = strLen(payload);
-    let hdrLen = if (masked) 6 else 2;
-    let total = hdrLen + plen;
-    let p = bytesZeroed(total);
-    let b0 = (if (fin) 128 else 0) | (opcode & 15);
-    let b1 = (if (masked) 128 else 0) | (plen & 127);
-    bytesSet(p, 0, b0);
-    bytesSet(p, 1, b1);
-    let m0 = 0x37;
-    let m1 = 0xfa;
-    let m2 = 0x21;
-    let m3 = 0x3d;
-    if (masked) {
-        bytesSet(p, 2, m0);
-        bytesSet(p, 3, m1);
-        bytesSet(p, 4, m2);
-        bytesSet(p, 5, m3)
-    } else ();
-    let i = cell 0;
-    while (@i < plen) {
-        let idx = @i;
-        let raw = strByteAt(payload, idx) & 255;
-        let outB = if (masked) {
-            let mk = if ((idx & 3) == 0) m0
-                else if ((idx & 3) == 1) m1
-                else if ((idx & 3) == 2) m2
-                else m3;
-            raw ^ mk
-        } else {
-            raw
-        };
-        bytesSet(p, hdrLen + idx, outB);
-        i <- idx + 1
+  let plen = strLen(payload);
+  let hdrLen = if (masked) 6 else 2;
+  let total = hdrLen + plen;
+  let p = bytesZeroed(total);
+  let b0 = (if (fin) 128 else 0) | (opcode & 15);
+  let b1 = (if (masked) 128 else 0) | (plen & 127);
+  bytesSet(p, 0, b0);
+  bytesSet(p, 1, b1);
+  let m0 = 0x37;
+  let m1 = 0xfa;
+  let m2 = 0x21;
+  let m3 = 0x3d;
+  if (masked) {
+    bytesSet(p, 2, m0);
+    bytesSet(p, 3, m1);
+    bytesSet(p, 4, m2);
+    bytesSet(p, 5, m3)
+  } else ();
+  let i = cell 0;
+  while (@i < plen) {
+    let idx = @i;
+    let raw = strByteAt(payload, idx) & 255;
+    let outB = if (masked) {
+      let mk = if ((idx & 3) == 0) m0
+        else if ((idx & 3) == 1) m1
+        else if ((idx & 3) == 2) m2
+        else m3;
+      raw ^ mk
+    } else {
+      raw
     };
-    match tcpWriteBytes(stream, p, total) {
-        Ok(_) -> (),
-        Err(e) -> panic("wsWriteRawClientFrame failed: " + e),
-    }
+    bytesSet(p, hdrLen + idx, outB);
+    i <- idx + 1
+  };
+  match tcpWriteBytes(stream, p, total) {
+    Ok(_) -> (),
+    Err(e) -> panic("wsWriteRawClientFrame failed: " + e),
+  }
 }
 
 def wsReadServerFrameSimple(stream: TcpStream): (Int, String) = {
-    let one = bytesZeroed(1);
-    let b0Cell = cell 0;
-    let b1Cell = cell 0;
-    let got = cell 0;
-    while (@got < 2) {
-        match tcpReadBytes(stream, one, 1) {
-            Ok(n) if (n == 1) -> {
-                if (@got == 0) b0Cell <- bytesGet(one, 0)
-                else b1Cell <- bytesGet(one, 0);
-                got <- @got + 1
-            },
-            _ -> panic("EOF reading ws server frame header"),
-        }
-    };
-    let b0 = @b0Cell;
-    let b1 = @b1Cell;
-    let opcode = b0 & 15;
-    let plen = b1 & 127;
-    let out = bytesNew();
-    let rem = cell plen;
-    let tmp = bytesZeroed(256);
-    while (@rem > 0) {
-        let want = if (@rem > 256) 256 else @rem;
-        match tcpReadBytes(stream, tmp, want) {
-            Ok(n) if (n > 0) -> {
-                let i = cell 0;
-                while (@i < n) {
-                    bytesPushByte(out, bytesGet(tmp, @i));
-                    i <- @i + 1
-                };
-                rem <- @rem - n
-            },
-            _ -> panic("EOF reading ws server frame payload"),
-        }
-    };
-    (opcode, stdBytesToString(out))
+  let one = bytesZeroed(1);
+  let b0Cell = cell 0;
+  let b1Cell = cell 0;
+  let got = cell 0;
+  while (@got < 2) {
+    match tcpReadBytes(stream, one, 1) {
+      Ok(n) if (n == 1) -> {
+        if (@got == 0) b0Cell <- bytesGet(one, 0)
+        else b1Cell <- bytesGet(one, 0);
+        got <- @got + 1
+      },
+      _ -> panic("EOF reading ws server frame header"),
+    }
+  };
+  let b0 = @b0Cell;
+  let b1 = @b1Cell;
+  let opcode = b0 & 15;
+  let plen = b1 & 127;
+  let out = bytesNew();
+  let rem = cell plen;
+  let tmp = bytesZeroed(256);
+  while (@rem > 0) {
+    let want = if (@rem > 256) 256 else @rem;
+    match tcpReadBytes(stream, tmp, want) {
+      Ok(n) if (n > 0) -> {
+        let i = cell 0;
+        while (@i < n) {
+          bytesPushByte(out, bytesGet(tmp, @i));
+          i <- @i + 1
+        };
+        rem <- @rem - n
+      },
+      _ -> panic("EOF reading ws server frame payload"),
+    }
+  };
+  (opcode, stdBytesToString(out))
 }
 
 def wsWriteRawClientBytesFrame(
-    stream: TcpStream,
-    fin: Bool,
-    opcode: Int,
-    masked: Bool,
-    payload: ImmArray Int,
+  stream: TcpStream,
+  fin: Bool,
+  opcode: Int,
+  masked: Bool,
+  payload: ImmArray Int,
 ): Void = {
-    let plen = immArrayLen(payload);
-    let hdrLen = if (masked) 6 else 2;
-    let total = hdrLen + plen;
-    let p = bytesZeroed(total);
-    let b0 = (if (fin) 128 else 0) | (opcode & 15);
-    let b1 = (if (masked) 128 else 0) | (plen & 127);
-    bytesSet(p, 0, b0);
-    bytesSet(p, 1, b1);
-    let m0 = 0x37;
-    let m1 = 0xfa;
-    let m2 = 0x21;
-    let m3 = 0x3d;
-    if (masked) {
-        bytesSet(p, 2, m0);
-        bytesSet(p, 3, m1);
-        bytesSet(p, 4, m2);
-        bytesSet(p, 5, m3)
-    } else ();
-    let i = cell 0;
-    while (@i < plen) {
-        let idx = @i;
-        let raw = immArrayGet(payload, idx) & 255;
-        let outB = if (masked) {
-            let mk = if ((idx & 3) == 0) m0
-                else if ((idx & 3) == 1) m1
-                else if ((idx & 3) == 2) m2
-                else m3;
-            raw ^ mk
-        } else {
-            raw
-        };
-        bytesSet(p, hdrLen + idx, outB);
-        i <- idx + 1
+  let plen = immArrayLen(payload);
+  let hdrLen = if (masked) 6 else 2;
+  let total = hdrLen + plen;
+  let p = bytesZeroed(total);
+  let b0 = (if (fin) 128 else 0) | (opcode & 15);
+  let b1 = (if (masked) 128 else 0) | (plen & 127);
+  bytesSet(p, 0, b0);
+  bytesSet(p, 1, b1);
+  let m0 = 0x37;
+  let m1 = 0xfa;
+  let m2 = 0x21;
+  let m3 = 0x3d;
+  if (masked) {
+    bytesSet(p, 2, m0);
+    bytesSet(p, 3, m1);
+    bytesSet(p, 4, m2);
+    bytesSet(p, 5, m3)
+  } else ();
+  let i = cell 0;
+  while (@i < plen) {
+    let idx = @i;
+    let raw = immArrayGet(payload, idx) & 255;
+    let outB = if (masked) {
+      let mk = if ((idx & 3) == 0) m0
+        else if ((idx & 3) == 1) m1
+        else if ((idx & 3) == 2) m2
+        else m3;
+      raw ^ mk
+    } else {
+      raw
     };
-    match tcpWriteBytes(stream, p, total) {
-        Ok(_) -> (),
-        Err(e) -> panic("wsWriteRawClientBytesFrame failed: " + e),
-    }
+    bytesSet(p, hdrLen + idx, outB);
+    i <- idx + 1
+  };
+  match tcpWriteBytes(stream, p, total) {
+    Ok(_) -> (),
+    Err(e) -> panic("wsWriteRawClientBytesFrame failed: " + e),
+  }
 }
 
 def wsReadServerFrameBytes(stream: TcpStream): (Int, ImmArray Int) = {
-    let one = bytesZeroed(1);
-    let b0Cell = cell 0;
-    let b1Cell = cell 0;
-    let got = cell 0;
-    while (@got < 2) {
-        match tcpReadBytes(stream, one, 1) {
-            Ok(n) if (n == 1) -> {
-                if (@got == 0) b0Cell <- bytesGet(one, 0)
-                else b1Cell <- bytesGet(one, 0);
-                got <- @got + 1
-            },
-            _ -> panic("EOF reading ws server frame header"),
+  let one = bytesZeroed(1);
+  let b0Cell = cell 0;
+  let b1Cell = cell 0;
+  let got = cell 0;
+  while (@got < 2) {
+    match tcpReadBytes(stream, one, 1) {
+      Ok(n) if (n == 1) -> {
+        if (@got == 0) b0Cell <- bytesGet(one, 0)
+        else b1Cell <- bytesGet(one, 0);
+        got <- @got + 1
+      },
+      _ -> panic("EOF reading ws server frame header"),
+    }
+  };
+  let opcode = @b0Cell & 15;
+  let plen = @b1Cell & 127;
+  let out = arrayNew(plen, 0);
+  let pos = cell 0;
+  let tmp = bytesZeroed(256);
+  while (@pos < plen) {
+    let rem = plen - @pos;
+    let want = if (rem > 256) 256 else rem;
+    match tcpReadBytes(stream, tmp, want) {
+      Ok(n) if (n > 0) -> {
+        let i = cell 0;
+        while (@i < n) {
+          arraySet(out, @pos, bytesGet(tmp, @i));
+          pos <- @pos + 1;
+          i <- @i + 1
         }
-    };
-    let opcode = @b0Cell & 15;
-    let plen = @b1Cell & 127;
-    let out = arrayNew(plen, 0);
-    let pos = cell 0;
-    let tmp = bytesZeroed(256);
-    while (@pos < plen) {
-        let rem = plen - @pos;
-        let want = if (rem > 256) 256 else rem;
-        match tcpReadBytes(stream, tmp, want) {
-            Ok(n) if (n > 0) -> {
-                let i = cell 0;
-                while (@i < n) {
-                    arraySet(out, @pos, bytesGet(tmp, @i));
-                    pos <- @pos + 1;
-                    i <- @i + 1
-                }
-            },
-            _ -> panic("EOF reading ws server frame bytes payload"),
-        }
-    };
-    (opcode, arrayFreeze(out))
+      },
+      _ -> panic("EOF reading ws server frame bytes payload"),
+    }
+  };
+  (opcode, arrayFreeze(out))
 }
 
 def makeImmBytes(vals: List Int): ImmArray Int = {
-    let n = cell 0;
-    let c0 = cell vals;
-    while (match @c0 { Nil -> false, Cons(_, _) -> true }) {
-        match @c0 {
-            Nil -> (),
-            Cons(_, r) -> {
-                n <- @n + 1;
-                c0 <- r
-            },
-        }
-    };
-    let arr = arrayNew(@n, 0);
-    let c1 = cell vals;
-    let idx = cell 0;
-    while (match @c1 { Nil -> false, Cons(_, _) -> true }) {
-        match @c1 {
-            Nil -> (),
-            Cons(v, r) -> {
-                arraySet(arr, @idx, v & 255);
-                idx <- @idx + 1;
-                c1 <- r
-            },
-        }
-    };
-    arrayFreeze(arr)
+  let n = cell 0;
+  let c0 = cell vals;
+  while (match @c0 { Nil -> false, Cons(_, _) -> true }) {
+    match @c0 {
+      Nil -> (),
+      Cons(_, r) -> {
+        n <- @n + 1;
+        c0 <- r
+      },
+    }
+  };
+  let arr = arrayNew(@n, 0);
+  let c1 = cell vals;
+  let idx = cell 0;
+  while (match @c1 { Nil -> false, Cons(_, _) -> true }) {
+    match @c1 {
+      Nil -> (),
+      Cons(v, r) -> {
+        arraySet(arr, @idx, v & 255);
+        idx <- @idx + 1;
+        c1 <- r
+      },
+    }
+  };
+  arrayFreeze(arr)
 }
 
 def testFullServer(): Void = {
-    let tag = intToStr(nowMs() & 2147483647);
-    let tmpDir = "/tmp/sidra_web_static_" + tag;
-    let outsideFile = "/tmp/sidra_web_outside_" + tag + ".txt";
-    let _ = mkdirAll(tmpDir);
-    let staticContent = "0123456789abcdefghijklmnopqrstuvwxyz";
-    let tinyStaticContent = "0123456789";
-    match writeFile(tmpDir + "/hello.txt", staticContent) {
-        Ok(_) -> (),
-        Err(e) -> panic("writeFile failed: " + e),
-    };
-    match writeFile(tmpDir + "/tiny.txt", tinyStaticContent) {
-        Ok(_) -> (),
-        Err(e) -> panic("writeFile tiny failed: " + e),
-    };
-    match writeFile(tmpDir + "/ver.txt", "abcdef") {
-        Ok(_) -> (),
-        Err(e) -> panic("writeFile ver failed: " + e),
-    };
-    let _ = run(command("touch", ["-t", "202311142213.20", tmpDir + "/ver.txt"]));
-    match writeFile(outsideFile, "TOP_SECRET_OUTSIDE") {
-        Ok(_) -> (),
-        Err(e) -> panic("writeFile outside failed: " + e),
-    };
-    let _ = run(command("ln", ["-s", outsideFile, tmpDir + "/escape.txt"]));
+  let tag = intToStr(nowMs() & 2147483647);
+  let tmpDir = "/tmp/sidra_web_static_" + tag;
+  let outsideFile = "/tmp/sidra_web_outside_" + tag + ".txt";
+  let _ = mkdirAll(tmpDir);
+  let staticContent = "0123456789abcdefghijklmnopqrstuvwxyz";
+  let tinyStaticContent = "0123456789";
+  match writeFile(tmpDir + "/hello.txt", staticContent) {
+    Ok(_) -> (),
+    Err(e) -> panic("writeFile failed: " + e),
+  };
+  match writeFile(tmpDir + "/tiny.txt", tinyStaticContent) {
+    Ok(_) -> (),
+    Err(e) -> panic("writeFile tiny failed: " + e),
+  };
+  match writeFile(tmpDir + "/ver.txt", "abcdef") {
+    Ok(_) -> (),
+    Err(e) -> panic("writeFile ver failed: " + e),
+  };
+  let _ = run(command("touch", ["-t", "202311142213.20", tmpDir + "/ver.txt"]));
+  match writeFile(outsideFile, "TOP_SECRET_OUTSIDE") {
+    Ok(_) -> (),
+    Err(e) -> panic("writeFile outside failed: " + e),
+  };
+  let _ = run(command("ln", ["-s", outsideFile, tmpDir + "/escape.txt"]));
 
-    let bigStaticContent = "Compressible static file payload repeated repeated repeated repeated repeated repeated!";
-    match writeFile(tmpDir + "/big.txt", bigStaticContent) {
-        Ok(_) -> (),
-        Err(e) -> panic("writeFile big failed: " + e),
-    };
-    let k1Buf = bytesNew();
-    let k1i = cell 0;
-    while (@k1i < 1024) {
-        bytesPushByte(k1Buf, 65 + (@k1i % 26));
-        k1i <- @k1i + 1
-    };
-    match writeFile(tmpDir + "/k1.txt", stdBytesToString(k1Buf)) {
-        Ok(_) -> (),
-        Err(e) -> panic("writeFile k1 failed: " + e),
-    };
-    let staleRangeFile = tmpDir + "/hello.txt";
-    let cntRangeHits = atomicNew(0);
-    let cntPlainHits = atomicNew(0);
-    let cntUtf8Hits = atomicNew(0);
-    let cntPayload = stdBytesToString(k1Buf);
-    let secret = "server-test-secret";
-    let baseRouter = match buildRouter((), [
-        get("/ping", () -> "pong"),
-        get("/counted-range", () -> {
-            let _ = atomicAdd(cntRangeHits, 1);
-            let r0 = responseText(200, cntPayload);
-            let r1 = responseSetHeader(r0, "accept-ranges", "bytes");
-            responseSetHeader(r1, "etag", "\"cnt-v1\"")
-        }),
-        get("/counted-plain", () -> {
-            let _ = atomicAdd(cntPlainHits, 1);
-            responseText(200, cntPayload)
-        }),
-        get("/counted-utf8-range", () -> {
-            let _ = atomicAdd(cntUtf8Hits, 1);
-            let r0 = responseText(200, "你好");
-            let r1 = responseSetHeader(r0, "accept-ranges", "bytes");
-            responseSetHeader(r1, "etag", "\"utf8-v1\"")
-        }),
-        get("/file-slice", () -> Response {
-            status: 200,
-            headers: headersSet(
-                headersSet(headersEmpty(), "accept-ranges", "bytes"),
-                "etag",
-                "\"fs-v1\"",
-            ),
-            body: BodyFile { path: staleRangeFile, offset: 2, length: 4 },
-        }),
-        get("/file-unknown-len", () -> Response {
-            status: 200,
-            headers: headersSet(
-                headersSet(headersEmpty(), "accept-ranges", "bytes"),
-                "etag",
-                "\"fu-v1\"",
-            ),
-            body: BodyFile { path: staleRangeFile, offset: 0, length: -1 },
-        }),
-        get("/host-echo", (parts: RequestParts) -> match headersGet(parts.headers, "host") { Some(v) -> v, None -> "none" }),
-        head("/explicit-head", () -> "should-never-appear-on-wire"),
-        get("/empty204", () -> (204, "should-never-appear-on-wire")),
-        get("/reset205", () -> (205, "should-never-appear-on-wire")),
-        get("/raw101", () -> responseEmpty(101)),
-        get("/stale-206-file", () -> Response {
-            status: 206,
-            headers: headersSet(
-                headersSet(headersEmpty(), "content-range", "bytes 0-3/10"),
-                "content-length",
-                "4",
-            ),
-            body: BodyFile { path: staleRangeFile, offset: 0, length: 4 },
-        }),
-        get("/bad-header", () -> responseSetHeader(responseText(200, "ok"), "x-evil", "good\r\nInjected: 1")),
-        post("/echo", (Json(req): Json EchoReq) -> Json(EchoResp { echo: req.msg, doubled: req.n * 2 })),
-        post("/chunked", (Text(body): Text) -> "chunked:" + body),
-        post("/raw-bytes", (Bytes(bs): Bytes) -> "raw=" + intToStr(immArrayLen(bs))),
-        get("/events", () -> sseResponse(emit -> {
-            let _ = emit(sseData("tick-1"));
-            let _ = emit(sseEvent("update", "tick-2"));
-            ()
-        })),
-        with(bearerAuthLayer(secret), [
-            get("/protected", () -> "This is a protected gzip-compressible payload repeated repeated repeated repeated!"),
-        ]),
-        staticDirRoute("/static", tmpDir),
-        staticDirRoute("/:tenant/assets", tmpDir),
-        staticDirRoute("/fp/:filepath/collision", tmpDir),
-        get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
-            let running = cell true;
-            while (@running) {
-                match conn.recv() {
-                    Ok(WsFrameText { text, rawBytes }) -> {
-                        let hasNul = cell false;
-                        let ni = cell 0;
-                        while (@ni < immArrayLen(rawBytes)) {
-                            if (immArrayGet(rawBytes, @ni) == 0) hasNul <- true else ();
-                            ni <- @ni + 1
-                        };
-                        if (@hasNul) {
-                            // Embedded U+0000 present: echo exact raw UTF-8 bytes losslessly!
-                            let _ = conn.sendTextBytes(rawBytes);
-                            ()
-                        } else if (text == "__test_oversized_ping__") {
-                            let bigPing = arrayFreeze(arrayNew(126, 65));
-                            match conn.sendPing(bigPing) {
-                                Err(_) -> {
-                                    let _ = conn.sendText("oversized-ping-rejected");
-                                    ()
-                                },
-                                Ok(_) -> {
-                                    let _ = conn.sendText("oversized-ping-unexpected-ok");
-                                    ()
-                                },
-                            }
-                        } else {
-                            let _ = conn.sendText("ws-echo:" + text);
-                            ()
-                        }
-                    },
-                    Ok(WsFrameBinary(bs)) -> {
-                        let _ = conn.sendBinary(bs);
-                        ()
-                    },
-                    Ok(WsFramePing(p)) -> {
-                        let _ = conn.sendPong(p);
-                        ()
-                    },
-                    Ok(WsFrameClose { code, reason: _, reasonBytes }) -> {
-                        let _ = conn.sendCloseBytes(code, reasonBytes);
-                        running <- false
-                    },
-                    _ -> running <- false,
-                }
+  let bigStaticContent = "Compressible static file payload repeated repeated repeated repeated repeated repeated!";
+  match writeFile(tmpDir + "/big.txt", bigStaticContent) {
+    Ok(_) -> (),
+    Err(e) -> panic("writeFile big failed: " + e),
+  };
+  let k1Buf = bytesNew();
+  let k1i = cell 0;
+  while (@k1i < 1024) {
+    bytesPushByte(k1Buf, 65 + (@k1i % 26));
+    k1i <- @k1i + 1
+  };
+  match writeFile(tmpDir + "/k1.txt", stdBytesToString(k1Buf)) {
+    Ok(_) -> (),
+    Err(e) -> panic("writeFile k1 failed: " + e),
+  };
+  let staleRangeFile = tmpDir + "/hello.txt";
+  let cntRangeHits = atomicNew(0);
+  let cntPlainHits = atomicNew(0);
+  let cntUtf8Hits = atomicNew(0);
+  let cntPayload = stdBytesToString(k1Buf);
+  let secret = "server-test-secret";
+  let baseRouter = match buildRouter((), [
+    get("/ping", () -> "pong"),
+    get("/counted-range", () -> {
+      let _ = atomicAdd(cntRangeHits, 1);
+      let r0 = responseText(200, cntPayload);
+      let r1 = responseSetHeader(r0, "accept-ranges", "bytes");
+      responseSetHeader(r1, "etag", "\"cnt-v1\"")
+    }),
+    get("/counted-plain", () -> {
+      let _ = atomicAdd(cntPlainHits, 1);
+      responseText(200, cntPayload)
+    }),
+    get("/counted-utf8-range", () -> {
+      let _ = atomicAdd(cntUtf8Hits, 1);
+      let r0 = responseText(200, "你好");
+      let r1 = responseSetHeader(r0, "accept-ranges", "bytes");
+      responseSetHeader(r1, "etag", "\"utf8-v1\"")
+    }),
+    get("/file-slice", () -> Response {
+      status: 200,
+      headers: headersSet(
+        headersSet(headersEmpty(), "accept-ranges", "bytes"),
+        "etag",
+        "\"fs-v1\"",
+      ),
+      body: BodyFile { path: staleRangeFile, offset: 2, length: 4 },
+    }),
+    get("/file-unknown-len", () -> Response {
+      status: 200,
+      headers: headersSet(
+        headersSet(headersEmpty(), "accept-ranges", "bytes"),
+        "etag",
+        "\"fu-v1\"",
+      ),
+      body: BodyFile { path: staleRangeFile, offset: 0, length: -1 },
+    }),
+    get("/host-echo", (parts: RequestParts) -> match headersGet(parts.headers, "host") { Some(v) -> v, None -> "none" }),
+    head("/explicit-head", () -> "should-never-appear-on-wire"),
+    get("/empty204", () -> (204, "should-never-appear-on-wire")),
+    get("/reset205", () -> (205, "should-never-appear-on-wire")),
+    get("/raw101", () -> responseEmpty(101)),
+    get("/stale-206-file", () -> Response {
+      status: 206,
+      headers: headersSet(
+        headersSet(headersEmpty(), "content-range", "bytes 0-3/10"),
+        "content-length",
+        "4",
+      ),
+      body: BodyFile { path: staleRangeFile, offset: 0, length: 4 },
+    }),
+    get("/bad-header", () -> responseSetHeader(responseText(200, "ok"), "x-evil", "good\r\nInjected: 1")),
+    post("/echo", (Json(req): Json EchoReq) -> Json(EchoResp { echo: req.msg, doubled: req.n * 2 })),
+    post("/chunked", (Text(body): Text) -> "chunked:" + body),
+    post("/raw-bytes", (Bytes(bs): Bytes) -> "raw=" + intToStr(immArrayLen(bs))),
+    get("/events", () -> sseResponse(emit -> {
+      let _ = emit(sseData("tick-1"));
+      let _ = emit(sseEvent("update", "tick-2"));
+      ()
+    })),
+    with(bearerAuthLayer(secret), [
+      get("/protected", () -> "This is a protected gzip-compressible payload repeated repeated repeated repeated!"),
+    ]),
+    staticDirRoute("/static", tmpDir),
+    staticDirRoute("/:tenant/assets", tmpDir),
+    staticDirRoute("/fp/:filepath/collision", tmpDir),
+    get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
+      let running = cell true;
+      while (@running) {
+        match conn.recv() {
+          Ok(WsFrameText { text, rawBytes }) -> {
+            let hasNul = cell false;
+            let ni = cell 0;
+            while (@ni < immArrayLen(rawBytes)) {
+              if (immArrayGet(rawBytes, @ni) == 0) hasNul <- true else ();
+              ni <- @ni + 1
+            };
+            if (@hasNul) {
+              // Embedded U+0000 present: echo exact raw UTF-8 bytes losslessly!
+              let _ = conn.sendTextBytes(rawBytes);
+              ()
+            } else if (text == "__test_oversized_ping__") {
+              let bigPing = arrayFreeze(arrayNew(126, 65));
+              match conn.sendPing(bigPing) {
+                Err(_) -> {
+                  let _ = conn.sendText("oversized-ping-rejected");
+                  ()
+                },
+                Ok(_) -> {
+                  let _ = conn.sendText("oversized-ping-unexpected-ok");
+                  ()
+                },
+              }
+            } else {
+              let _ = conn.sendText("ws-echo:" + text);
+              ()
             }
-        })),
-    ]) {
-        Ok(r) -> r,
-        Err(e) -> panic("buildRouter failed: " + e),
+          },
+          Ok(WsFrameBinary(bs)) -> {
+            let _ = conn.sendBinary(bs);
+            ()
+          },
+          Ok(WsFramePing(p)) -> {
+            let _ = conn.sendPong(p);
+            ()
+          },
+          Ok(WsFrameClose { code, reason: _, reasonBytes }) -> {
+            let _ = conn.sendCloseBytes(code, reasonBytes);
+            running <- false
+          },
+          _ -> running <- false,
+        }
+      }
+    })),
+  ]) {
+    Ok(r) -> r,
+    Err(e) -> panic("buildRouter failed: " + e),
+  };
+
+  let router = routerLayer(
+    (corsLayerDefault(), (uuidV7RequestIdLayer(), gzipLayer(32, 6))),
+    baseRouter,
+  );
+
+  let cfg0 = serverConfig("127.0.0.1", 0);
+  let cfg = ServerConfig {
+    host: cfg0.host,
+    port: 0,
+    maxConns: 16,
+    ioWorkers: 4,
+    keepAliveTimeoutMs: 500,
+    readTimeoutMs: 500,
+    writeTimeoutMs: 2000,
+    maxHeaderBytes: cfg0.maxHeaderBytes,
+    maxHeaderCount: cfg0.maxHeaderCount,
+    maxBodyBytes: 65536,
+    maxRequestsPerConn: 100,
+    shutdownGraceMs: 2000,
+  };
+
+  let srv = match startServer(cfg, router) {
+    Ok(s) -> s,
+    Err(e) -> panic("startServer failed: " + e),
+  };
+  let port = runningServerPort(srv);
+  assertTrue("bound_port", port > 0);
+
+  // 1. Keep-Alive: 2 sequential requests on a SINGLE TCP connection
+  let kaConn = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("ka connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(kaConn, 2000);
+  let _ = tcpWrite(kaConn, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+  let kaResp1 = readOneHttpResponse(kaConn);
+  assertTrue("ka1_200", strContains(kaResp1, "HTTP/1.1 200 OK"));
+  assertTrue("ka1_pong", strContains(kaResp1, "pong"));
+  assertTrue("ka1_rid", strContains(kaResp1, "x-request-id: "));
+
+  let jsonPayload = "{\"msg\":\"sidra\",\"n\":21}";
+  let _ = tcpWrite(
+    kaConn,
+    "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: "
+    + intToStr(strLen(jsonPayload))
+    + "\r\nConnection: close\r\n\r\n"
+    + jsonPayload,
+  );
+  let kaResp2 = immToStr(readAllBytesFromStream(kaConn));
+  tcpClose(kaConn);
+  assertTrue("ka2_200", strContains(kaResp2, "HTTP/1.1 200 OK"));
+  assertTrue("ka2_echo", strContains(kaResp2, "\"echo\":\"sidra\""));
+  assertTrue("ka2_doubled", strContains(kaResp2, "\"doubled\":42"));
+
+  // 2. Chunked request body
+  let chunkedRaw = "POST /chunked HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+  let chunkedResp = immToStr(sendRawOnce(port, chunkedRaw));
+  assertTrue("chunked_200", strContains(chunkedResp, "HTTP/1.1 200 OK"));
+  assertTrue("chunked_body", strContains(chunkedResp, "chunked:hello world"));
+
+  // 3. Anti-Request-Smuggling (CL + TE -> 400)
+  let smuggleRaw = "POST /chunked HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n";
+  let smuggleResp = immToStr(sendRawOnce(port, smuggleRaw));
+  assertTrue("smuggle_400", strContains(smuggleResp, "HTTP/1.1 400 Bad Request"));
+
+  // 4. Protected + Gzip binary-safe over real TCP
+  let tok = signBearerToken(secret, "bob");
+  let gzRaw = "GET /protected HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
+    + tok
+    + "\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n";
+  let gzRespBytes = sendRawOnce(port, gzRaw);
+  let gzRespStr = immToStr(gzRespBytes);
+  assertTrue("srv_gz_200", strContains(gzRespStr, "HTTP/1.1 200 OK"));
+  assertTrue("srv_gz_ce", strContains(gzRespStr, "content-encoding: gzip"));
+  let bodyOff = findHeaderEnd(gzRespStr);
+  assertTrue("srv_gz_head_end", bodyOff >= 4);
+  let gzBodyLen = immArrayLen(gzRespBytes) - bodyOff;
+  let gzSliceMut = arrayNew(gzBodyLen, 0);
+  let gi = cell 0;
+  while (@gi < gzBodyLen) {
+    arraySet(gzSliceMut, @gi, immArrayGet(gzRespBytes, bodyOff + @gi));
+    gi <- @gi + 1
+  };
+  let gzSlice = arrayFreeze(gzSliceMut);
+  match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
+    Ok(dec) -> assertEq(
+      "srv_gz_body",
+      bytesToString(dec),
+      "This is a protected gzip-compressible payload repeated repeated repeated repeated!",
+    ),
+    Err(_) -> panic("real-TCP gzipDecompress failed"),
+  };
+
+  // 5. SSE streaming response (Transfer-Encoding: chunked + text/event-stream)
+  let sseResp = immToStr(sendRawOnce(port, "GET /events HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("sse_200", strContains(sseResp, "HTTP/1.1 200 OK"));
+  assertTrue("sse_ct", strContains(sseResp, "text/event-stream"));
+  assertTrue("sse_chunked", strContains(sseResp, "transfer-encoding: chunked"));
+  assertTrue("sse_tick1", strContains(sseResp, "data: tick-1\n\n"));
+  assertTrue("sse_tick2", strContains(sseResp, "event: update\ndata: tick-2\n\n"));
+
+  // 6. Static file via withMmap + ETag / 304 / Range 206 / traversal 400
+  let stResp = immToStr(sendRawOnce(port, "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("static_200", strContains(stResp, "HTTP/1.1 200 OK"));
+  assertTrue("static_body", strContains(stResp, staticContent));
+  let etag = extractHeaderLineValue(stResp, "etag: ");
+  assertTrue("static_etag", strLen(etag) > 4);
+
+  let st304 = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: " + etag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_304", strContains(st304, "HTTP/1.1 304 Not Modified"));
+
+  let st206 = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-6\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_206", strContains(st206, "HTTP/1.1 206 Partial Content"));
+  assertTrue("static_cr", strContains(st206, "content-range: bytes 2-6/36"));
+  let body206Off = findHeaderEnd(st206);
+  assertEq("static_206_slice", strSlice(st206, body206Off, strLen(st206)), "23456");
+
+  let stTrav = immToStr(sendRawOnce(
+    port,
+    "GET /static/%2e%2e/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_trav_400", strContains(stTrav, "HTTP/1.1 400 Bad Request"));
+
+  // 7. WebSocket upgrade reusing net.ws.wsConnect + WsConn
+  let ws = match wsConnect("127.0.0.1", port, "/ws") {
+    Ok(c) -> c,
+    Err(e) -> panic("wsConnect failed: " + e),
+  };
+  match wsSendTextMasked(ws, "hello-ws") {
+    Ok(_) -> (),
+    Err(e) -> panic("wsSendTextMasked failed: " + e),
+  };
+  match wsRecv(ws) {
+    Ok(WsText(reply)) -> assertEq("ws_echo", reply, "ws-echo:hello-ws"),
+    Ok(_) -> panic("expected WsText"),
+    Err(e) -> panic("wsRecv failed: " + e),
+  };
+  let _ = wsSendClose(ws, 1000, "done");
+  wsClose(ws);
+
+  // 8. Read timeout: stalled client sending partial request closes cleanly, server stays healthy
+  let slow = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("slow connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(slow, 2000);
+  let _ = tcpWrite(slow, "GET /ping HTTP/1.1\r\nHost: slow");
+  let _ = readAllBytesFromStream(slow);
+  tcpClose(slow);
+
+  let afterSlow = immToStr(sendRawOnce(port, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("after_timeout_200", strContains(afterSlow, "HTTP/1.1 200 OK"));
+
+  // 9. P1-3: Raw header with embedded NUL byte MUST be rejected with 400
+  let nulPrefix = "GET /ping HTTP/1.1\r\nHost: a";
+  let nulSuffix = "b\r\nConnection: close\r\n\r\n";
+  let nulLen = strLen(nulPrefix) + 1 + strLen(nulSuffix);
+  let nulArr = arrayNew(nulLen, 0);
+  let ni = cell 0;
+  while (@ni < strLen(nulPrefix)) {
+    arraySet(nulArr, @ni, strByteAt(nulPrefix, @ni));
+    ni <- @ni + 1
+  };
+  arraySet(nulArr, strLen(nulPrefix), 0);
+  let nj = cell 0;
+  while (@nj < strLen(nulSuffix)) {
+    arraySet(nulArr, strLen(nulPrefix) + 1 + @nj, strByteAt(nulSuffix, @nj));
+    nj <- @nj + 1
+  };
+  let nulResp = immToStr(sendRawBytesOnce(port, arrayFreeze(nulArr)));
+  assertTrue("raw_nul_hdr_400", strContains(nulResp, "HTTP/1.1 400 Bad Request"));
+
+  // P1-3 body boundary: raw POST body A\0B (3 bytes) preserved for Bytes extractor, rejected for Text extractor
+  let buildNulBodyReq = (target: String) -> {
+    let head = "POST " + target + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\nConnection: close\r\n\r\n";
+    let hn = strLen(head);
+    let arr = arrayNew(hn + 3, 0);
+    let k = cell 0;
+    while (@k < hn) {
+      arraySet(arr, @k, strByteAt(head, @k));
+      k <- @k + 1
     };
-
-    let router = routerLayer(
-        (corsLayerDefault(), (uuidV7RequestIdLayer(), gzipLayer(32, 6))),
-        baseRouter,
-    );
-
-    let cfg0 = serverConfig("127.0.0.1", 0);
-    let cfg = ServerConfig {
-        host: cfg0.host,
-        port: 0,
-        maxConns: 16,
-        ioWorkers: 4,
-        keepAliveTimeoutMs: 500,
-        readTimeoutMs: 500,
-        writeTimeoutMs: 2000,
-        maxHeaderBytes: cfg0.maxHeaderBytes,
-        maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 65536,
-        maxRequestsPerConn: 100,
-        shutdownGraceMs: 2000,
-    };
-
-    let srv = match startServer(cfg, router) {
-        Ok(s) -> s,
-        Err(e) -> panic("startServer failed: " + e),
-    };
-    let port = runningServerPort(srv);
-    assertTrue("bound_port", port > 0);
-
-    // 1. Keep-Alive: 2 sequential requests on a SINGLE TCP connection
-    let kaConn = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("ka connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(kaConn, 2000);
-    let _ = tcpWrite(kaConn, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-    let kaResp1 = readOneHttpResponse(kaConn);
-    assertTrue("ka1_200", strContains(kaResp1, "HTTP/1.1 200 OK"));
-    assertTrue("ka1_pong", strContains(kaResp1, "pong"));
-    assertTrue("ka1_rid", strContains(kaResp1, "x-request-id: "));
-
-    let jsonPayload = "{\"msg\":\"sidra\",\"n\":21}";
-    let _ = tcpWrite(
-        kaConn,
-        "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: "
-        + intToStr(strLen(jsonPayload))
-        + "\r\nConnection: close\r\n\r\n"
-        + jsonPayload,
-    );
-    let kaResp2 = immToStr(readAllBytesFromStream(kaConn));
-    tcpClose(kaConn);
-    assertTrue("ka2_200", strContains(kaResp2, "HTTP/1.1 200 OK"));
-    assertTrue("ka2_echo", strContains(kaResp2, "\"echo\":\"sidra\""));
-    assertTrue("ka2_doubled", strContains(kaResp2, "\"doubled\":42"));
-
-    // 2. Chunked request body
-    let chunkedRaw = "POST /chunked HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
-    let chunkedResp = immToStr(sendRawOnce(port, chunkedRaw));
-    assertTrue("chunked_200", strContains(chunkedResp, "HTTP/1.1 200 OK"));
-    assertTrue("chunked_body", strContains(chunkedResp, "chunked:hello world"));
-
-    // 3. Anti-Request-Smuggling (CL + TE -> 400)
-    let smuggleRaw = "POST /chunked HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n";
-    let smuggleResp = immToStr(sendRawOnce(port, smuggleRaw));
-    assertTrue("smuggle_400", strContains(smuggleResp, "HTTP/1.1 400 Bad Request"));
-
-    // 4. Protected + Gzip binary-safe over real TCP
-    let tok = signBearerToken(secret, "bob");
-    let gzRaw = "GET /protected HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer "
-        + tok
-        + "\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n";
-    let gzRespBytes = sendRawOnce(port, gzRaw);
-    let gzRespStr = immToStr(gzRespBytes);
-    assertTrue("srv_gz_200", strContains(gzRespStr, "HTTP/1.1 200 OK"));
-    assertTrue("srv_gz_ce", strContains(gzRespStr, "content-encoding: gzip"));
-    let bodyOff = findHeaderEnd(gzRespStr);
-    assertTrue("srv_gz_head_end", bodyOff >= 4);
-    let gzBodyLen = immArrayLen(gzRespBytes) - bodyOff;
-    let gzSliceMut = arrayNew(gzBodyLen, 0);
-    let gi = cell 0;
-    while (@gi < gzBodyLen) {
-        arraySet(gzSliceMut, @gi, immArrayGet(gzRespBytes, bodyOff + @gi));
-        gi <- @gi + 1
-    };
-    let gzSlice = arrayFreeze(gzSliceMut);
-    match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
-        Ok(dec) -> assertEq(
-            "srv_gz_body",
-            bytesToString(dec),
-            "This is a protected gzip-compressible payload repeated repeated repeated repeated!",
-        ),
-        Err(_) -> panic("real-TCP gzipDecompress failed"),
-    };
-
-    // 5. SSE streaming response (Transfer-Encoding: chunked + text/event-stream)
-    let sseResp = immToStr(sendRawOnce(port, "GET /events HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("sse_200", strContains(sseResp, "HTTP/1.1 200 OK"));
-    assertTrue("sse_ct", strContains(sseResp, "text/event-stream"));
-    assertTrue("sse_chunked", strContains(sseResp, "transfer-encoding: chunked"));
-    assertTrue("sse_tick1", strContains(sseResp, "data: tick-1\n\n"));
-    assertTrue("sse_tick2", strContains(sseResp, "event: update\ndata: tick-2\n\n"));
-
-    // 6. Static file via withMmap + ETag / 304 / Range 206 / traversal 400
-    let stResp = immToStr(sendRawOnce(port, "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("static_200", strContains(stResp, "HTTP/1.1 200 OK"));
-    assertTrue("static_body", strContains(stResp, staticContent));
-    let etag = extractHeaderLineValue(stResp, "etag: ");
-    assertTrue("static_etag", strLen(etag) > 4);
-
-    let st304 = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: " + etag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_304", strContains(st304, "HTTP/1.1 304 Not Modified"));
-
-    let st206 = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-6\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_206", strContains(st206, "HTTP/1.1 206 Partial Content"));
-    assertTrue("static_cr", strContains(st206, "content-range: bytes 2-6/36"));
-    let body206Off = findHeaderEnd(st206);
-    assertEq("static_206_slice", strSlice(st206, body206Off, strLen(st206)), "23456");
-
-    let stTrav = immToStr(sendRawOnce(
-        port,
-        "GET /static/%2e%2e/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_trav_400", strContains(stTrav, "HTTP/1.1 400 Bad Request"));
-
-    // 7. WebSocket upgrade reusing net.ws.wsConnect + WsConn
-    let ws = match wsConnect("127.0.0.1", port, "/ws") {
-        Ok(c) -> c,
-        Err(e) -> panic("wsConnect failed: " + e),
-    };
-    match wsSendTextMasked(ws, "hello-ws") {
-        Ok(_) -> (),
-        Err(e) -> panic("wsSendTextMasked failed: " + e),
-    };
-    match wsRecv(ws) {
-        Ok(WsText(reply)) -> assertEq("ws_echo", reply, "ws-echo:hello-ws"),
-        Ok(_) -> panic("expected WsText"),
-        Err(e) -> panic("wsRecv failed: " + e),
-    };
-    let _ = wsSendClose(ws, 1000, "done");
-    wsClose(ws);
-
-    // 8. Read timeout: stalled client sending partial request closes cleanly, server stays healthy
-    let slow = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("slow connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(slow, 2000);
-    let _ = tcpWrite(slow, "GET /ping HTTP/1.1\r\nHost: slow");
-    let _ = readAllBytesFromStream(slow);
-    tcpClose(slow);
-
-    let afterSlow = immToStr(sendRawOnce(port, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("after_timeout_200", strContains(afterSlow, "HTTP/1.1 200 OK"));
-
-    // 9. P1-3: Raw header with embedded NUL byte MUST be rejected with 400
-    let nulPrefix = "GET /ping HTTP/1.1\r\nHost: a";
-    let nulSuffix = "b\r\nConnection: close\r\n\r\n";
-    let nulLen = strLen(nulPrefix) + 1 + strLen(nulSuffix);
-    let nulArr = arrayNew(nulLen, 0);
-    let ni = cell 0;
-    while (@ni < strLen(nulPrefix)) {
-        arraySet(nulArr, @ni, strByteAt(nulPrefix, @ni));
-        ni <- @ni + 1
-    };
-    arraySet(nulArr, strLen(nulPrefix), 0);
-    let nj = cell 0;
-    while (@nj < strLen(nulSuffix)) {
-        arraySet(nulArr, strLen(nulPrefix) + 1 + @nj, strByteAt(nulSuffix, @nj));
-        nj <- @nj + 1
-    };
-    let nulResp = immToStr(sendRawBytesOnce(port, arrayFreeze(nulArr)));
-    assertTrue("raw_nul_hdr_400", strContains(nulResp, "HTTP/1.1 400 Bad Request"));
-
-    // P1-3 body boundary: raw POST body A\0B (3 bytes) preserved for Bytes extractor, rejected for Text extractor
-    let buildNulBodyReq = (target: String) -> {
-        let head = "POST " + target + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\nConnection: close\r\n\r\n";
-        let hn = strLen(head);
-        let arr = arrayNew(hn + 3, 0);
-        let k = cell 0;
-        while (@k < hn) {
-            arraySet(arr, @k, strByteAt(head, @k));
-            k <- @k + 1
-        };
-        arraySet(arr, hn, 65);
-        arraySet(arr, hn + 1, 0);
-        arraySet(arr, hn + 2, 66);
-        arrayFreeze(arr)
-    };
-    let binBodyResp = immToStr(sendRawBytesOnce(port, buildNulBodyReq("/raw-bytes")));
-    assertTrue("tcp_nul_body_bytes_200", strContains(binBodyResp, "HTTP/1.1 200 OK"));
-    assertTrue("tcp_nul_body_bytes_len3", strContains(binBodyResp, "raw=3"));
-    let txtBodyResp = immToStr(sendRawBytesOnce(port, buildNulBodyReq("/chunked")));
-    assertTrue("tcp_nul_body_text_400", strContains(txtBodyResp, "HTTP/1.1 400 Bad Request"));
-
-    // 10. P1-4 & P1-5: Outermost HEAD suppression (404, 405, explicit HEAD), 204 bodyless, invalid outgoing header -> 500
-    let head404 = immToStr(sendRawOnce(port, "HEAD /does-not-exist HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("srv_head_404_status", strContains(head404, "HTTP/1.1 404 Not Found"));
-    assertEq("srv_head_404_body_empty", strSlice(head404, findHeaderEnd(head404), strLen(head404)), "");
-
-    let head405 = immToStr(sendRawOnce(port, "HEAD /chunked HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("srv_head_405_status", strContains(head405, "HTTP/1.1 405 Method Not Allowed"));
-    assertEq("srv_head_405_body_empty", strSlice(head405, findHeaderEnd(head405), strLen(head405)), "");
-
-    let headExp = immToStr(sendRawOnce(port, "HEAD /explicit-head HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("srv_head_exp_status", strContains(headExp, "HTTP/1.1 200 OK"));
-    assertEq("srv_head_exp_body_empty", strSlice(headExp, findHeaderEnd(headExp), strLen(headExp)), "");
-
-    let resp204 = immToStr(sendRawOnce(port, "GET /empty204 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("srv_204_status", strContains(resp204, "HTTP/1.1 204 No Content"));
-    assertTrue("srv_204_no_cl", !strContains(resp204, "content-length:"));
-    assertEq("srv_204_body_empty", strSlice(resp204, findHeaderEnd(resp204), strLen(resp204)), "");
-
-    let badHdrResp = immToStr(sendRawOnce(port, "GET /bad-header HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("srv_bad_hdr_500", strContains(badHdrResp, "HTTP/1.1 500 Internal Server Error"));
-    assertTrue("srv_bad_hdr_no_inject", !strContains(badHdrResp, "Injected:"));
-
-    // 11. P1-10: Expect: 100-continue sends interim 100 Continue before reading body; unknown Expect -> 417
-    let expConn = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("expect connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(expConn, 2000);
-    let _ = tcpWrite(
-        expConn,
-        "POST /chunked HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
-    );
-    let interim = readOneHttpResponse(expConn);
-    assertTrue("expect_100_interim", strContains(interim, "HTTP/1.1 100 Continue"));
-    let _ = tcpWrite(expConn, "hello");
-    let after100 = immToStr(readAllBytesFromStream(expConn));
-    tcpClose(expConn);
-    assertTrue("expect_100_final_200", strContains(after100, "HTTP/1.1 200 OK"));
-    assertTrue("expect_100_final_body", strContains(after100, "chunked:hello"));
-
-    let exp417 = immToStr(sendRawOnce(
-        port,
-        "POST /chunked HTTP/1.1\r\nHost: localhost\r\nExpect: something-else\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("expect_417", strContains(exp417, "HTTP/1.1 417 Expectation Failed"));
-
-    // 12. P2-3: Malformed chunked trailer line -> 400
-    let badTrailerResp = immToStr(sendRawOnce(
-        port,
-        "POST /chunked HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\nBad Trailer : x\r\n\r\n",
-    ));
-    assertTrue("bad_trailer_400", strContains(badTrailerResp, "HTTP/1.1 400 Bad Request"));
-
-    // 13. P2-4: HTTP/1.0 streaming uses close-delimited body (NO Transfer-Encoding: chunked)
-    let sse10 = immToStr(sendRawOnce(port, "GET /events HTTP/1.0\r\nHost: localhost\r\n\r\n"));
-    assertTrue("sse10_200", strContains(sse10, "HTTP/1.1 200 OK"));
-    assertTrue("sse10_no_chunked", !strContains(sse10, "transfer-encoding: chunked"));
-    assertTrue("sse10_has_tick1", strContains(sse10, "data: tick-1\n\n"));
-
-    // 14. P1-6, P2-5, P2-6: Static files (weak list If-None-Match, If-Range, unknown Range unit, named filepath, symlink escape)
-    let stWeakList304 = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: W/\"other\", W/" + etag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_weak_list_304", strContains(stWeakList304, "HTTP/1.1 304 Not Modified"));
-
-    // If-Range with weak ETag MUST serve full 200 OK (not 206)
-    let stIfRangeWeak = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-6\r\nIf-Range: W/" + etag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_ifrange_weak_200", strContains(stIfRangeWeak, "HTTP/1.1 200 OK"));
-    assertTrue("static_ifrange_weak_full", strContains(stIfRangeWeak, staticContent));
-
-    // If-Range with matching strong ETag serves 206
-    let stIfRangeMatch = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-6\r\nIf-Range: " + etag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_ifrange_match_206", strContains(stIfRangeMatch, "HTTP/1.1 206 Partial Content"));
-
-    // Unknown range unit MUST be ignored (200 OK, NOT 416)
-    let stUnknownUnit = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: items=0-3\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_unknown_unit_200", strContains(stUnknownUnit, "HTTP/1.1 200 OK"));
-
-    // Out-of-bounds byte range -> 416
-    let st416 = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=999-1000\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_416", strContains(st416, "HTTP/1.1 416 Range Not Satisfiable"));
-
-    // P2-5: staticDirRoute mounted under /:tenant/assets resolves named "filepath" param
-    let stTenant = immToStr(sendRawOnce(
-        port,
-        "GET /acme/assets/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_named_param_200", strContains(stTenant, "HTTP/1.1 200 OK"));
-    assertTrue("static_named_param_body", strContains(stTenant, staticContent));
-
-    // P2-6: Symlink inside tmpDir pointing outside root MUST be blocked with 403 Forbidden
-    let stSymlink = immToStr(sendRawOnce(
-        port,
-        "GET /static/escape.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_symlink_403", strContains(stSymlink, "HTTP/1.1 403 Forbidden"));
-    assertTrue("static_symlink_no_secret", !strContains(stSymlink, "TOP_SECRET_OUTSIDE"));
-
-    // 15. P1-11: Strict WebSocket handshake validation + fragmented masked message + interleaved Ping + unmasked rejection
-    let wsBadKey = immToStr(sendRawOnce(
-        port,
-        "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: c2hvcnQ=\r\n\r\n",
-    ));
-    assertTrue("ws_bad_key_400", strContains(wsBadKey, "HTTP/1.1 400 Bad Request"));
-
-    let wsBadTok = immToStr(sendRawOnce(
-        port,
-        "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: notwebsocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-    ));
-    assertTrue("ws_bad_tok_400", strContains(wsBadTok, "HTTP/1.1 400 Bad Request"));
-
-    // Fragmented masked client message with interleaved masked Ping
-    let wsFrag = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("wsFrag connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(wsFrag, 2000);
-    let _ = tcpWrite(
-        wsFrag,
-        "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-    );
-    let ws101 = readOneHttpResponse(wsFrag);
-    assertTrue("ws_frag_101", strContains(ws101, "HTTP/1.1 101 Switching Protocols"));
-    // RFC 6455 §1.3 standard test vector: "dGhlIHNhbXBsZSBub25jZQ==" -> "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
-    assertEq(
-        "ws_rfc6455_accept_vector",
-        extractHeaderLineValue(ws101, "sec-websocket-accept: "),
-        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
-    );
-    wsWriteRawClientFrame(wsFrag, false, 1, true, "hello ");
-    wsWriteRawClientFrame(wsFrag, true, 9, true, "ping-mid");
-    wsWriteRawClientFrame(wsFrag, true, 0, true, "fragmented");
-    let (opPong, pongPay) = wsReadServerFrameSimple(wsFrag);
-    assertTrue("ws_interleaved_pong_op", opPong == 10);
-    assertEq("ws_interleaved_pong_pay", pongPay, "ping-mid");
-    let (opEcho, echoPay) = wsReadServerFrameSimple(wsFrag);
-    assertTrue("ws_frag_echo_op", opEcho == 1);
-    assertEq("ws_frag_echo_pay", echoPay, "ws-echo:hello fragmented");
-    // Unmasked client frame MUST trigger server Close 1002
-    wsWriteRawClientFrame(wsFrag, true, 1, false, "unmasked!");
-    let (opClose, _) = wsReadServerFrameSimple(wsFrag);
-    assertTrue("ws_unmasked_close", opClose == 8);
-    tcpClose(wsFrag);
-
-    // 16. Astra v2 P1-3: WebSocket binary frame with NUL & 0xFF + fragmented binary + invalid UTF-8 text -> 1007
-    let wsBin = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("wsBin connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(wsBin, 2000);
-    let _ = tcpWrite(
-        wsBin,
-        "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-    );
-    let wsBin101 = readOneHttpResponse(wsBin);
-    assertTrue("ws_bin_101", strContains(wsBin101, "HTTP/1.1 101 Switching Protocols"));
-    // Single binary frame with A, NUL, B, 0xFF
-    let binPay = makeImmBytes([65, 0, 66, 255]);
-    wsWriteRawClientBytesFrame(wsBin, true, 2, true, binPay);
-    let (opBin, gotBin) = wsReadServerFrameBytes(wsBin);
-    assertTrue("ws_bin_opcode2", opBin == 2);
-    assertTrue("ws_bin_len4", immArrayLen(gotBin) == 4);
-    assertTrue("ws_bin_b0", immArrayGet(gotBin, 0) == 65);
-    assertTrue("ws_bin_b1_nul", immArrayGet(gotBin, 1) == 0);
-    assertTrue("ws_bin_b2", immArrayGet(gotBin, 2) == 66);
-    assertTrue("ws_bin_b3_ff", immArrayGet(gotBin, 3) == 255);
-    // Fragmented binary frame ([1, 0] + [2, 255]) with interleaved raw binary Ping ([0, 254])
-    wsWriteRawClientBytesFrame(wsBin, false, 2, true, makeImmBytes([1, 0]));
-    wsWriteRawClientBytesFrame(wsBin, true, 9, true, makeImmBytes([0, 254]));
-    wsWriteRawClientBytesFrame(wsBin, true, 0, true, makeImmBytes([2, 255]));
-    let (opRawPong, gotRawPong) = wsReadServerFrameBytes(wsBin);
-    assertTrue("ws_raw_pong_op", opRawPong == 10);
-    assertTrue("ws_raw_pong_bytes", immArrayLen(gotRawPong) == 2 && immArrayGet(gotRawPong, 0) == 0 && immArrayGet(gotRawPong, 1) == 254);
-    let (opFragBin, gotFragBin) = wsReadServerFrameBytes(wsBin);
-    assertTrue("ws_frag_bin_op2", opFragBin == 2);
-    assertTrue("ws_frag_bin_len4", immArrayLen(gotFragBin) == 4 && immArrayGet(gotFragBin, 1) == 0 && immArrayGet(gotFragBin, 3) == 255);
-    // Invalid UTF-8 in Text frame (opcode 1, bare 0xFF) MUST close with 1007
-    wsWriteRawClientBytesFrame(wsBin, true, 1, true, makeImmBytes([0xFF]));
-    let (opUtf8Close, closeBytes) = wsReadServerFrameBytes(wsBin);
-    assertTrue("ws_bad_utf8_close_op", opUtf8Close == 8);
-    assertTrue(
-        "ws_bad_utf8_close_1007",
-        immArrayLen(closeBytes) >= 2
-        && (((immArrayGet(closeBytes, 0) << 8) | immArrayGet(closeBytes, 1)) == 1007),
-    );
-    tcpClose(wsBin);
-
-    // 17. Astra v2 P1-1 & Edge cases: same-size same-mtime different-content If-Range, HEAD+Range,
-    // If-None-Match backslash opaque-tag, and parent :filepath param collision
-    let verResp1 = immToStr(sendRawOnce(port, "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    let verEtag1 = extractHeaderLineValue(verResp1, "etag: ");
-    assertTrue("ver_etag1_strong", strLen(verEtag1) > 4 && strByteAt(verEtag1, 0) == 34);
-    // Overwrite with same size ("UVWXYZ") AND pin identical mtime!
-    match writeFile(tmpDir + "/ver.txt", "UVWXYZ") {
-        Ok(_) -> (),
-        Err(e) -> panic("overwrite ver.txt failed: " + e),
-    };
-    let _ = run(command("touch", ["-t", "202311142213.20", tmpDir + "/ver.txt"]));
-    let verResp2 = immToStr(sendRawOnce(port, "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    let verEtag2 = extractHeaderLineValue(verResp2, "etag: ");
-    assertTrue("ver_etag_changes_on_content", verEtag1 != verEtag2);
-    // If-Range with old etag1 MUST return full 200 OK ("UVWXYZ"), NOT 206 ("WX")!
-    let verIfRange = immToStr(sendRawOnce(
-        port,
-        "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-3\r\nIf-Range: " + verEtag1 + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("ver_ifrange_full_200", strContains(verIfRange, "HTTP/1.1 200 OK"));
-    assertEq("ver_ifrange_full_body", strSlice(verIfRange, findHeaderEnd(verIfRange), strLen(verIfRange)), "UVWXYZ");
-    // HEAD with Range MUST ignore Range and return full 200 OK with Content-Length: 6 and 0 body bytes
-    let headRange = immToStr(sendRawOnce(
-        port,
-        "HEAD /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-3\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("head_range_200", strContains(headRange, "HTTP/1.1 200 OK"));
-    assertTrue("head_range_cl6", strContains(headRange, "content-length: 6"));
-    assertEq("head_range_empty_body", strSlice(headRange, findHeaderEnd(headRange), strLen(headRange)), "");
-    // RFC 9110 §8.8.3: opaque-tag ending with backslash BEFORE comma must NOT escape closing quote
-    let inmBackslash = immToStr(sendRawOnce(
-        port,
-        "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: \"abc\\\", " + verEtag2 + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("inm_backslash_304", strContains(inmBackslash, "HTTP/1.1 304 Not Modified"));
-    // Parent route with :filepath parameter MUST NOT collide with staticDirRoute wildcard
-    let fpCollision = immToStr(sendRawOnce(
-        port,
-        "GET /fp/parent-fp/collision/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("static_parent_filepath_200", strContains(fpCollision, "HTTP/1.1 200 OK"));
-    assertTrue("static_parent_filepath_body", strContains(fpCollision, staticContent));
-
-    // 18. Astra v2 P1-2: 205 Reset Content emits Content-Length: 0 on keep-alive (no client timeout) + 101 isolated
-    let ka205 = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("ka205 connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(ka205, 1000);
-    let _ = tcpWrite(ka205, "GET /reset205 HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-    let r205 = readOneHttpResponse(ka205);
-    assertTrue("srv_205_status", strContains(r205, "HTTP/1.1 205 Reset Content"));
-    assertTrue("srv_205_cl0", strContains(r205, "content-length: 0"));
-    assertEq("srv_205_empty", strSlice(r205, findHeaderEnd(r205), strLen(r205)), "");
-    // Immediately reuse SAME keep-alive connection for a second request!
-    let _ = tcpWrite(ka205, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    let after205 = immToStr(readAllBytesFromStream(ka205));
-    tcpClose(ka205);
-    assertTrue("after_205_ka_200", strContains(after205, "HTTP/1.1 200 OK"));
-    assertTrue("after_205_ka_pong", strContains(after205, "pong"));
-
-    let raw101 = immToStr(sendRawOnce(port, "GET /raw101 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("raw_101_blocked_500", strContains(raw101, "HTTP/1.1 500 Internal Server Error"));
-
-    // 19. Remaining edge cases: early HEAD parse error has 0 body, absolute-form effective Host,
-    // HTTP/1.0 Connection: close, keep-alive closes, and nextChunkBufCap clamping
-    let earlyHead400 = immToStr(sendRawOnce(port, "HEAD /ping HTTP/1.1\r\nBad Header : x\r\n\r\n"));
-    assertTrue("early_head_400_status", strContains(earlyHead400, "HTTP/1.1 400 Bad Request"));
-    assertEq("early_head_400_empty_body", strSlice(earlyHead400, findHeaderEnd(earlyHead400), strLen(earlyHead400)), "");
-
-    let absHostResp = immToStr(sendRawOnce(
-        port,
-        "GET http://virtual.example:8443/host-echo HTTP/1.1\r\nHost: ignored.local\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("abs_host_200", strContains(absHostResp, "HTTP/1.1 200 OK"));
-    assertEq("abs_host_body", strSlice(absHostResp, findHeaderEnd(absHostResp), strLen(absHostResp)), "virtual.example:8443");
-
-    let http10CloseKa = immToStr(sendRawOnce(port, "GET /ping HTTP/1.0\r\nConnection: close, keep-alive\r\n\r\n"));
-    assertTrue("http10_close_beats_ka", strContains(http10CloseKa, "connection: close"));
-
-    assertTrue("cap_clamp", match nextChunkBufCap(8, 15, 16) { Some(v) -> v == 16, None -> false });
-    assertTrue("cap_exceed", match nextChunkBufCap(8, 17, 16) { None -> true, Some(_) -> false });
-
-    // 20. Astra v3 P1-2: BodyFile 206 with mismatched Content-Range total aborts BEFORE headers with 500
-    let stale206 = immToStr(sendRawOnce(port, "GET /stale-206-file HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("stale_bodyfile_206_500", strContains(stale206, "HTTP/1.1 500 Internal Server Error"));
-    assertTrue("stale_bodyfile_no_206", !strContains(stale206, "206 Partial Content"));
-
-    // 21. Astra v3 P1-3 & P2-7: WS Text frame with U+0000 + Close reason with U+0000 + IANA 1012 + oversized Ping Err + UTF-8 char-boundary truncation
-    let wsNul = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("wsNul connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(wsNul, 2000);
-    let _ = tcpWrite(
-        wsNul,
-        "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-    );
-    let wsNul101 = readOneHttpResponse(wsNul);
-    assertTrue("ws_nul_101", strContains(wsNul101, "HTTP/1.1 101 Switching Protocols"));
-    // Text frame containing valid UTF-8 with embedded U+0000: [65, 0, 66]
-    wsWriteRawClientBytesFrame(wsNul, true, 1, true, makeImmBytes([65, 0, 66]));
-    let (opTxtNul, gotTxtNul) = wsReadServerFrameBytes(wsNul);
-    assertTrue("ws_text_nul_op1", opTxtNul == 1);
-    assertTrue(
-        "ws_text_nul_exact3",
-        immArrayLen(gotTxtNul) == 3
-        && immArrayGet(gotTxtNul, 0) == 65
-        && immArrayGet(gotTxtNul, 1) == 0
-        && immArrayGet(gotTxtNul, 2) == 66,
-    );
-    // Outbound Ping > 125 bytes MUST return Err from sendPing
-    wsWriteRawClientFrame(wsNul, true, 1, true, "__test_oversized_ping__");
-    let (opOvPing, ovPingTxt) = wsReadServerFrameSimple(wsNul);
-    assertTrue("ws_ov_ping_op1", opOvPing == 1);
-    assertEq("ws_ov_ping_err", ovPingTxt, "oversized-ping-rejected");
-    // Close frame with IANA code 1012 (0x03F4) + embedded U+0000 reason [65, 0, 66]
-    wsWriteRawClientBytesFrame(wsNul, true, 8, true, makeImmBytes([0x03, 0xF4, 65, 0, 66]));
-    let (opCl1012, gotCl1012) = wsReadServerFrameBytes(wsNul);
-    assertTrue("ws_close_1012_op8", opCl1012 == 8);
-    assertTrue(
-        "ws_close_1012_exact",
-        immArrayLen(gotCl1012) == 5
-        && (((immArrayGet(gotCl1012, 0) << 8) | immArrayGet(gotCl1012, 1)) == 1012)
-        && immArrayGet(gotCl1012, 2) == 65
-        && immArrayGet(gotCl1012, 3) == 0
-        && immArrayGet(gotCl1012, 4) == 66,
-    );
-    tcpClose(wsNul);
-
-    // UTF-8 char-boundary truncation of multi-byte Close reason (3-byte Chinese chars never split)
-    let cnBuf = bytesNew();
-    let ci = cell 0;
-    while (@ci < 50) {
-        bytesPushByte(cnBuf, 0xE4);
-        bytesPushByte(cnBuf, 0xBD);
-        bytesPushByte(cnBuf, 0xA0);
-        ci <- @ci + 1
-    };
-    let cnBytes = stringToImmBytes(stdBytesToString(cnBuf));
-    let trunc122 = utf8TruncateBytes(cnBytes, 122);
-    assertTrue("utf8_trunc_122_to_120", immArrayLen(trunc122) == 120);
-    assertTrue("utf8_trunc_valid", isValidUtf8Bytes(trunc122));
-
-    // 22. Astra v3 P2-5: readRequestHeadBlock errors (NUL 400 and oversized 431) preserve HEAD 0-byte body
-    let headNulPrefix = "HEAD /ping HTTP/1.1\r\nHost: a";
-    let headNulSuffix = "b\r\nConnection: close\r\n\r\n";
-    let hnArr = arrayNew(strLen(headNulPrefix) + 1 + strLen(headNulSuffix), 0);
-    let hi0 = cell 0;
-    while (@hi0 < strLen(headNulPrefix)) {
-        arraySet(hnArr, @hi0, strByteAt(headNulPrefix, @hi0));
-        hi0 <- @hi0 + 1
-    };
-    arraySet(hnArr, strLen(headNulPrefix), 0);
-    let hi1 = cell 0;
-    while (@hi1 < strLen(headNulSuffix)) {
-        arraySet(hnArr, strLen(headNulPrefix) + 1 + @hi1, strByteAt(headNulSuffix, @hi1));
-        hi1 <- @hi1 + 1
-    };
-    let headNulResp = immToStr(sendRawBytesOnce(port, arrayFreeze(hnArr)));
-    assertTrue("head_read_nul_400", strContains(headNulResp, "HTTP/1.1 400 Bad Request"));
-    assertEq("head_read_nul_empty_body", strSlice(headNulResp, findHeaderEnd(headNulResp), strLen(headNulResp)), "");
-
-    let bigHdrBuf = bytesNew();
-    let bhi = cell 0;
-    while (@bhi < 20000) {
-        bytesPushByte(bigHdrBuf, 97);
-        bhi <- @bhi + 1
-    };
-    let head431Resp = immToStr(sendRawOnce(
-        port,
-        "HEAD /ping HTTP/1.1\r\nHost: localhost\r\nX-Big: " + stdBytesToString(bigHdrBuf) + "\r\n\r\n",
-    ));
-    assertTrue("head_read_431", strContains(head431Resp, "HTTP/1.1 431 Request Header Fields Too Large"));
-    assertEq("head_read_431_empty_body", strSlice(head431Resp, findHeaderEnd(head431Resp), strLen(head431Resp)), "");
-
-    // 23. Astra v3 P2-6: Static file + GzipLayer HEAD consistency & If-None-Match against derived gzip ETag -> 304
-    let gzGetBig = immToStr(sendRawOnce(
-        port,
-        "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_get_200", strContains(gzGetBig, "HTTP/1.1 200 OK"));
-    assertTrue("gz_static_get_ce", strContains(gzGetBig, "content-encoding: gzip"));
-    let gzBigEtag = extractHeaderLineValue(gzGetBig, "etag: ");
-    let gzBigCl = extractHeaderLineValue(gzGetBig, "content-length: ");
-    assertTrue("gz_static_weak_etag", strContains(gzBigEtag, "-gzip\""));
-
-    let gzHeadBig = immToStr(sendRawOnce(
-        port,
-        "HEAD /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_head_200", strContains(gzHeadBig, "HTTP/1.1 200 OK"));
-    assertTrue("gz_static_head_ce", strContains(gzHeadBig, "content-encoding: gzip"));
-    assertEq("gz_static_head_etag_match", extractHeaderLineValue(gzHeadBig, "etag: "), gzBigEtag);
-    assertEq("gz_static_head_cl_match", extractHeaderLineValue(gzHeadBig, "content-length: "), gzBigCl);
-    assertEq("gz_static_head_empty_body", strSlice(gzHeadBig, findHeaderEnd(gzHeadBig), strLen(gzHeadBig)), "");
-
-    let gzInm304 = immToStr(sendRawOnce(
-        port,
-        "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + gzBigEtag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_inm_304", strContains(gzInm304, "HTTP/1.1 304 Not Modified"));
-    assertTrue("gz_static_inm_304_vary", strContains(gzInm304, "vary: Accept-Encoding"));
-    assertEq("gz_static_inm_304_empty", strSlice(gzInm304, findHeaderEnd(gzInm304), strLen(gzInm304)), "");
-
-    // Astra v4 P2-1: Deferred If-None-Match in GzipLayer
-    // (1) Uncompressed ETag + Accept-Encoding: gzip (GET & HEAD) MUST return 200 gzipped (NOT 304)
-    let rawGetBig = immToStr(sendRawOnce(
-        port,
-        "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("raw_static_get_200", strContains(rawGetBig, "HTTP/1.1 200 OK"));
-    let rawBigEtag = extractHeaderLineValue(rawGetBig, "etag: ");
-    assertTrue("raw_static_etag_differs_from_gz", rawBigEtag != gzBigEtag);
-
-    let gzInmRawGet = immToStr(sendRawOnce(
-        port,
-        "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + rawBigEtag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_inm_raw_get_200", strContains(gzInmRawGet, "HTTP/1.1 200 OK"));
-    assertTrue("gz_static_inm_raw_get_ce", strContains(gzInmRawGet, "content-encoding: gzip"));
-    assertTrue("gz_static_inm_raw_get_vary", strContains(gzInmRawGet, "vary: Accept-Encoding"));
-    assertEq("gz_static_inm_raw_get_etag", extractHeaderLineValue(gzInmRawGet, "etag: "), gzBigEtag);
-
-    let gzInmRawHead = immToStr(sendRawOnce(
-        port,
-        "HEAD /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + rawBigEtag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_inm_raw_head_200", strContains(gzInmRawHead, "HTTP/1.1 200 OK"));
-    assertTrue("gz_static_inm_raw_head_ce", strContains(gzInmRawHead, "content-encoding: gzip"));
-    assertTrue("gz_static_inm_raw_head_vary", strContains(gzInmRawHead, "vary: Accept-Encoding"));
-    assertEq("gz_static_inm_raw_head_etag", extractHeaderLineValue(gzInmRawHead, "etag: "), gzBigEtag);
-    assertEq("gz_static_inm_raw_head_cl", extractHeaderLineValue(gzInmRawHead, "content-length: "), gzBigCl);
-    assertEq("gz_static_inm_raw_head_empty", strSlice(gzInmRawHead, findHeaderEnd(gzInmRawHead), strLen(gzInmRawHead)), "");
-
-    // (2) If-None-Match: * with Accept-Encoding: gzip MUST return 304 WITH Vary: Accept-Encoding
-    //     for both compressed (>= minBytes) and uncompressed (< minBytes) static files
-    let gzInmStarBig = immToStr(sendRawOnce(
-        port,
-        "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_inm_star_big_304", strContains(gzInmStarBig, "HTTP/1.1 304 Not Modified"));
-    assertTrue("gz_static_inm_star_big_vary", strContains(gzInmStarBig, "vary: Accept-Encoding"));
-    assertEq("gz_static_inm_star_big_etag", extractHeaderLineValue(gzInmStarBig, "etag: "), gzBigEtag);
-    assertEq("gz_static_inm_star_big_empty", strSlice(gzInmStarBig, findHeaderEnd(gzInmStarBig), strLen(gzInmStarBig)), "");
-
-    let gzInmStarSmall = immToStr(sendRawOnce(
-        port,
-        "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("gz_static_inm_star_small_304", strContains(gzInmStarSmall, "HTTP/1.1 304 Not Modified"));
-    assertTrue("gz_static_inm_star_small_vary", strContains(gzInmStarSmall, "vary: Accept-Encoding"));
-    assertEq("gz_static_inm_star_small_empty", strSlice(gzInmStarSmall, findHeaderEnd(gzInmStarSmall), strLen(gzInmStarSmall)), "");
-
-    // Astra v5 P2: If-None-Match: * / ETag-less 200 / Range precedence / Vary on uncompressed 304
-    let rawGetK1 = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_raw_200", strContains(rawGetK1, "HTTP/1.1 200 OK"));
-    let k1RawEtag = extractHeaderLineValue(rawGetK1, "etag: ");
-
-    let gzGetK1 = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_gz_200", strContains(gzGetK1, "HTTP/1.1 200 OK"));
-    let k1GzEtag = extractHeaderLineValue(gzGetK1, "etag: ");
-
-    // (1) 1024B static + gzip + If-None-Match: * + unsatisfiable Range: bytes=2000- -> 304 (NOT 416)
-    let k1StarBadRange = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nRange: bytes=2000-\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_star_bad_range_304", strContains(k1StarBadRange, "HTTP/1.1 304 Not Modified"));
-    assertTrue("k1_star_bad_range_vary", strContains(k1StarBadRange, "vary: Accept-Encoding"));
-    assertEq("k1_star_bad_range_etag", extractHeaderLineValue(k1StarBadRange, "etag: "), k1GzEtag);
-    assertEq("k1_star_bad_range_empty", strSlice(k1StarBadRange, findHeaderEnd(k1StarBadRange), strLen(k1StarBadRange)), "");
-
-    // (2) 1024B static + gzip + If-None-Match: * + valid Range: bytes=0-9 -> 304 + gzip ETag + Vary
-    let k1StarValidRange = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_star_valid_range_304", strContains(k1StarValidRange, "HTTP/1.1 304 Not Modified"));
-    assertTrue("k1_star_valid_range_vary", strContains(k1StarValidRange, "vary: Accept-Encoding"));
-    assertEq("k1_star_valid_range_etag", extractHeaderLineValue(k1StarValidRange, "etag: "), k1GzEtag);
-    assertEq("k1_star_valid_range_empty", strSlice(k1StarValidRange, findHeaderEnd(k1StarValidRange), strLen(k1StarValidRange)), "");
-
-    // (2b) Astra v7 P2-1: When gzip representation is selected (1024B >= minBytes) and If-None-Match misses
-    //      (e.g. raw uncompressed ETag), Range is ignored per RFC 9110 §14.2 and full 200 gzipped is returned
-    //      (never mixing gzip ETag evaluation with an uncompressed 206 slice).
-    let k1RawEtagRangeGz = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + k1RawEtag + "\r\nRange: bytes=0-2\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_raw_etag_range_gz_200", strContains(k1RawEtagRangeGz, "HTTP/1.1 200 OK"));
-    assertTrue("k1_raw_etag_range_gz_ce", strContains(k1RawEtagRangeGz, "content-encoding: gzip"));
-    assertTrue("k1_raw_etag_range_gz_vary", strContains(k1RawEtagRangeGz, "vary: Accept-Encoding"));
-    assertEq("k1_raw_etag_range_gz_etag", extractHeaderLineValue(k1RawEtagRangeGz, "etag: "), k1GzEtag);
-
-    // When uncompressed representation is selected (< minBytes, e.g. tiny.txt 10B < 32B) and If-None-Match misses,
-    // local Range slicing operates on that SAME uncompressed representation -> 206 + Vary (If-Range honored).
-    let tinyMissRange206 = immToStr(sendRawOnce(
-        port,
-        "GET /static/tiny.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("tiny_miss_range_206", strContains(tinyMissRange206, "HTTP/1.1 206 Partial Content"));
-    assertTrue("tiny_miss_range_cr", strContains(tinyMissRange206, "content-range: bytes 0-3/10"));
-    assertTrue("tiny_miss_range_vary", strContains(tinyMissRange206, "vary: Accept-Encoding"));
-    assertEq("tiny_miss_range_body", strSlice(tinyMissRange206, findHeaderEnd(tinyMissRange206), strLen(tinyMissRange206)), "0123");
-
-    let tinyIfRangeStale = immToStr(sendRawOnce(
-        port,
-        "GET /static/tiny.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nIf-Range: \"stale\"\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("tiny_if_range_stale_200", strContains(tinyIfRangeStale, "HTTP/1.1 200 OK"));
-    assertTrue("tiny_if_range_stale_vary", strContains(tinyIfRangeStale, "vary: Accept-Encoding"));
-    assertEq("tiny_if_range_stale_body", strSlice(tinyIfRangeStale, findHeaderEnd(tinyIfRangeStale), strLen(tinyIfRangeStale)), tinyStaticContent);
-
-    // (2c) Direct 206 (with and without Accept-Encoding: gzip) MUST preserve Vary: Accept-Encoding
-    let k1DirectRangeGz = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_direct_range_gz_206", strContains(k1DirectRangeGz, "HTTP/1.1 206 Partial Content"));
-    assertTrue("k1_direct_range_gz_vary", strContains(k1DirectRangeGz, "vary: Accept-Encoding"));
-
-    let k1DirectRangeRaw = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("k1_direct_range_raw_206", strContains(k1DirectRangeRaw, "HTTP/1.1 206 Partial Content"));
-    assertTrue("k1_direct_range_raw_vary", strContains(k1DirectRangeRaw, "vary: Accept-Encoding"));
-
-    // (2d) Astra v6/v7 P1: Counting handlers MUST be invoked EXACTLY ONCE on gzip + non-matching INM + Range
-    //      - Compressible 1024B handler -> full 200 gzipped with derived gzip ETag + Vary, count == 1
-    let cntRangeResp = immToStr(sendRawOnce(
-        port,
-        "GET /counted-range HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("counted_range_200_gz", strContains(cntRangeResp, "HTTP/1.1 200 OK"));
-    assertTrue("counted_range_ce_gz", strContains(cntRangeResp, "content-encoding: gzip"));
-    assertTrue("counted_range_vary", strContains(cntRangeResp, "vary: Accept-Encoding"));
-    assertEq("counted_range_etag_gz", extractHeaderLineValue(cntRangeResp, "etag: "), "W/\"cnt-v1-gzip\"");
-    assertTrue("counted_range_invoked_once", atomicLoad(cntRangeHits) == 1);
-
-    //      - Plain dynamic handler without Accept-Ranges -> full 200 gzipped, count == 1
-    let cntPlainResp = immToStr(sendRawOnce(
-        port,
-        "GET /counted-plain HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("counted_plain_200", strContains(cntPlainResp, "HTTP/1.1 200 OK"));
-    assertTrue("counted_plain_ce", strContains(cntPlainResp, "content-encoding: gzip"));
-    assertTrue("counted_plain_invoked_once", atomicLoad(cntPlainHits) == 1);
-
-    // (2e) Astra v7 P1: Multi-byte UTF-8 BodyText ("你好") sliced at bytes=0-0 returns raw BodyBytes [0xE4]
-    //      (NOT truncated BodyText) and invokes counting handler EXACTLY ONCE.
-    let utf8RawWire = sendRawOnce(
-        port,
-        "GET /counted-utf8-range HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-0\r\nConnection: close\r\n\r\n",
-    );
-    let utf8HdrEnd = findHeaderEndBytes(utf8RawWire);
-    let utf8Head = immSliceToStr(utf8RawWire, 0, utf8HdrEnd);
-    assertTrue("utf8_range_206", strContains(utf8Head, "HTTP/1.1 206 Partial Content"));
-    assertTrue("utf8_range_cr", strContains(utf8Head, "content-range: bytes 0-0/6"));
-    assertTrue("utf8_range_cl", strContains(utf8Head, "content-length: 1"));
-    assertTrue("utf8_range_vary", strContains(utf8Head, "vary: Accept-Encoding"));
-    assertTrue("utf8_range_body_len_1", immArrayLen(utf8RawWire) - utf8HdrEnd == 1);
-    assertTrue("utf8_range_byte_0xe4", immArrayGet(utf8RawWire, utf8HdrEnd) == 228);
-    assertTrue("utf8_range_invoked_once", atomicLoad(cntUtf8Hits) == 1);
-
-    // (2f) Astra v7 P2-2: BodyFile (offset=2, length=4) and BodyFile (length=-1) ignore local Range
-    //      under deferred If-None-Match and return the intact 200 representation (never 500 or bytes */-1).
-    let fileSliceResp = immToStr(sendRawOnce(
-        port,
-        "GET /file-slice HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-1\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("file_slice_200", strContains(fileSliceResp, "HTTP/1.1 200 OK"));
-    assertEq("file_slice_body", strSlice(fileSliceResp, findHeaderEnd(fileSliceResp), strLen(fileSliceResp)), "2345");
-
-    let fileUnknownResp = immToStr(sendRawOnce(
-        port,
-        "GET /file-unknown-len HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-1\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("file_unknown_len_200", strContains(fileUnknownResp, "HTTP/1.1 200 OK"));
-    assertEq("file_unknown_len_body", strSlice(fileUnknownResp, findHeaderEnd(fileUnknownResp), strLen(fileUnknownResp)), staticContent);
-
-    // (3) Existing ETag-less 200 text route + If-None-Match: * -> 304 + Vary BOTH WITH and WITHOUT Accept-Encoding (404 stays 404)
-    let plainNoEtagStar = immToStr(sendRawOnce(
-        port,
-        "GET /ping HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("plain_no_etag_star_304", strContains(plainNoEtagStar, "HTTP/1.1 304 Not Modified"));
-    assertTrue("plain_no_etag_star_vary", strContains(plainNoEtagStar, "vary: Accept-Encoding"));
-    assertEq("plain_no_etag_star_empty", strSlice(plainNoEtagStar, findHeaderEnd(plainNoEtagStar), strLen(plainNoEtagStar)), "");
-
-    let plainNoAeStar = immToStr(sendRawOnce(
-        port,
-        "GET /ping HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("plain_no_ae_star_304", strContains(plainNoAeStar, "HTTP/1.1 304 Not Modified"));
-    assertTrue("plain_no_ae_star_vary", strContains(plainNoAeStar, "vary: Accept-Encoding"));
-    assertEq("plain_no_ae_star_empty", strSlice(plainNoAeStar, findHeaderEnd(plainNoAeStar), strLen(plainNoAeStar)), "");
-
-    let missingStar404 = immToStr(sendRawOnce(
-        port,
-        "GET /definitely-missing HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("missing_star_stays_404", strContains(missingStar404, "HTTP/1.1 404 Not Found"));
-
-    let missingNoAeStar404 = immToStr(sendRawOnce(
-        port,
-        "GET /definitely-missing HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("missing_no_ae_star_stays_404", strContains(missingNoAeStar404, "HTTP/1.1 404 Not Found"));
-
-    // (4) Static file WITHOUT Accept-Encoding: gzip + matching raw ETag -> 304 WITH Vary: Accept-Encoding
-    let rawInm304 = immToStr(sendRawOnce(
-        port,
-        "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: " + k1RawEtag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("raw_static_inm_304", strContains(rawInm304, "HTTP/1.1 304 Not Modified"));
-    assertTrue("raw_static_inm_304_vary", strContains(rawInm304, "vary: Accept-Encoding"));
-    assertEq("raw_static_inm_304_etag", extractHeaderLineValue(rawInm304, "etag: "), k1RawEtag);
-    assertEq("raw_static_inm_304_empty", strSlice(rawInm304, findHeaderEnd(rawInm304), strLen(rawInm304)), "");
-
-    // 24. Clean graceful shutdown + idempotent repeated stopServerGraceful
-    let stClean = stopServerGraceful(srv);
-    assertTrue("shutdown_clean", match stClean { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false });
-    let stClean2 = stopServerGraceful(srv);
-    assertTrue("shutdown_clean_idempotent", match stClean2 { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false });
-    let _ = removeFile(outsideFile);
-    let _ = removeDirAll(tmpDir);
-    ()
+    arraySet(arr, hn, 65);
+    arraySet(arr, hn + 1, 0);
+    arraySet(arr, hn + 2, 66);
+    arrayFreeze(arr)
+  };
+  let binBodyResp = immToStr(sendRawBytesOnce(port, buildNulBodyReq("/raw-bytes")));
+  assertTrue("tcp_nul_body_bytes_200", strContains(binBodyResp, "HTTP/1.1 200 OK"));
+  assertTrue("tcp_nul_body_bytes_len3", strContains(binBodyResp, "raw=3"));
+  let txtBodyResp = immToStr(sendRawBytesOnce(port, buildNulBodyReq("/chunked")));
+  assertTrue("tcp_nul_body_text_400", strContains(txtBodyResp, "HTTP/1.1 400 Bad Request"));
+
+  // 10. P1-4 & P1-5: Outermost HEAD suppression (404, 405, explicit HEAD), 204 bodyless, invalid outgoing header -> 500
+  let head404 = immToStr(sendRawOnce(port, "HEAD /does-not-exist HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("srv_head_404_status", strContains(head404, "HTTP/1.1 404 Not Found"));
+  assertEq("srv_head_404_body_empty", strSlice(head404, findHeaderEnd(head404), strLen(head404)), "");
+
+  let head405 = immToStr(sendRawOnce(port, "HEAD /chunked HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("srv_head_405_status", strContains(head405, "HTTP/1.1 405 Method Not Allowed"));
+  assertEq("srv_head_405_body_empty", strSlice(head405, findHeaderEnd(head405), strLen(head405)), "");
+
+  let headExp = immToStr(sendRawOnce(port, "HEAD /explicit-head HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("srv_head_exp_status", strContains(headExp, "HTTP/1.1 200 OK"));
+  assertEq("srv_head_exp_body_empty", strSlice(headExp, findHeaderEnd(headExp), strLen(headExp)), "");
+
+  let resp204 = immToStr(sendRawOnce(port, "GET /empty204 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("srv_204_status", strContains(resp204, "HTTP/1.1 204 No Content"));
+  assertTrue("srv_204_no_cl", !strContains(resp204, "content-length:"));
+  assertEq("srv_204_body_empty", strSlice(resp204, findHeaderEnd(resp204), strLen(resp204)), "");
+
+  let badHdrResp = immToStr(sendRawOnce(port, "GET /bad-header HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("srv_bad_hdr_500", strContains(badHdrResp, "HTTP/1.1 500 Internal Server Error"));
+  assertTrue("srv_bad_hdr_no_inject", !strContains(badHdrResp, "Injected:"));
+
+  // 11. P1-10: Expect: 100-continue sends interim 100 Continue before reading body; unknown Expect -> 417
+  let expConn = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("expect connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(expConn, 2000);
+  let _ = tcpWrite(
+    expConn,
+    "POST /chunked HTTP/1.1\r\nHost: localhost\r\nExpect: 100-continue\r\nContent-Length: 5\r\nConnection: close\r\n\r\n",
+  );
+  let interim = readOneHttpResponse(expConn);
+  assertTrue("expect_100_interim", strContains(interim, "HTTP/1.1 100 Continue"));
+  let _ = tcpWrite(expConn, "hello");
+  let after100 = immToStr(readAllBytesFromStream(expConn));
+  tcpClose(expConn);
+  assertTrue("expect_100_final_200", strContains(after100, "HTTP/1.1 200 OK"));
+  assertTrue("expect_100_final_body", strContains(after100, "chunked:hello"));
+
+  let exp417 = immToStr(sendRawOnce(
+    port,
+    "POST /chunked HTTP/1.1\r\nHost: localhost\r\nExpect: something-else\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("expect_417", strContains(exp417, "HTTP/1.1 417 Expectation Failed"));
+
+  // 12. P2-3: Malformed chunked trailer line -> 400
+  let badTrailerResp = immToStr(sendRawOnce(
+    port,
+    "POST /chunked HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\nBad Trailer : x\r\n\r\n",
+  ));
+  assertTrue("bad_trailer_400", strContains(badTrailerResp, "HTTP/1.1 400 Bad Request"));
+
+  // 13. P2-4: HTTP/1.0 streaming uses close-delimited body (NO Transfer-Encoding: chunked)
+  let sse10 = immToStr(sendRawOnce(port, "GET /events HTTP/1.0\r\nHost: localhost\r\n\r\n"));
+  assertTrue("sse10_200", strContains(sse10, "HTTP/1.1 200 OK"));
+  assertTrue("sse10_no_chunked", !strContains(sse10, "transfer-encoding: chunked"));
+  assertTrue("sse10_has_tick1", strContains(sse10, "data: tick-1\n\n"));
+
+  // 14. P1-6, P2-5, P2-6: Static files (weak list If-None-Match, If-Range, unknown Range unit, named filepath, symlink escape)
+  let stWeakList304 = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: W/\"other\", W/" + etag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_weak_list_304", strContains(stWeakList304, "HTTP/1.1 304 Not Modified"));
+
+  // If-Range with weak ETag MUST serve full 200 OK (not 206)
+  let stIfRangeWeak = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-6\r\nIf-Range: W/" + etag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_ifrange_weak_200", strContains(stIfRangeWeak, "HTTP/1.1 200 OK"));
+  assertTrue("static_ifrange_weak_full", strContains(stIfRangeWeak, staticContent));
+
+  // If-Range with matching strong ETag serves 206
+  let stIfRangeMatch = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-6\r\nIf-Range: " + etag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_ifrange_match_206", strContains(stIfRangeMatch, "HTTP/1.1 206 Partial Content"));
+
+  // Unknown range unit MUST be ignored (200 OK, NOT 416)
+  let stUnknownUnit = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: items=0-3\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_unknown_unit_200", strContains(stUnknownUnit, "HTTP/1.1 200 OK"));
+
+  // Out-of-bounds byte range -> 416
+  let st416 = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=999-1000\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_416", strContains(st416, "HTTP/1.1 416 Range Not Satisfiable"));
+
+  // P2-5: staticDirRoute mounted under /:tenant/assets resolves named "filepath" param
+  let stTenant = immToStr(sendRawOnce(
+    port,
+    "GET /acme/assets/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_named_param_200", strContains(stTenant, "HTTP/1.1 200 OK"));
+  assertTrue("static_named_param_body", strContains(stTenant, staticContent));
+
+  // P2-6: Symlink inside tmpDir pointing outside root MUST be blocked with 403 Forbidden
+  let stSymlink = immToStr(sendRawOnce(
+    port,
+    "GET /static/escape.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_symlink_403", strContains(stSymlink, "HTTP/1.1 403 Forbidden"));
+  assertTrue("static_symlink_no_secret", !strContains(stSymlink, "TOP_SECRET_OUTSIDE"));
+
+  // 15. P1-11: Strict WebSocket handshake validation + fragmented masked message + interleaved Ping + unmasked rejection
+  let wsBadKey = immToStr(sendRawOnce(
+    port,
+    "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: c2hvcnQ=\r\n\r\n",
+  ));
+  assertTrue("ws_bad_key_400", strContains(wsBadKey, "HTTP/1.1 400 Bad Request"));
+
+  let wsBadTok = immToStr(sendRawOnce(
+    port,
+    "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: notwebsocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+  ));
+  assertTrue("ws_bad_tok_400", strContains(wsBadTok, "HTTP/1.1 400 Bad Request"));
+
+  // Fragmented masked client message with interleaved masked Ping
+  let wsFrag = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("wsFrag connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(wsFrag, 2000);
+  let _ = tcpWrite(
+    wsFrag,
+    "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+  );
+  let ws101 = readOneHttpResponse(wsFrag);
+  assertTrue("ws_frag_101", strContains(ws101, "HTTP/1.1 101 Switching Protocols"));
+  // RFC 6455 §1.3 standard test vector: "dGhlIHNhbXBsZSBub25jZQ==" -> "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+  assertEq(
+    "ws_rfc6455_accept_vector",
+    extractHeaderLineValue(ws101, "sec-websocket-accept: "),
+    "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=",
+  );
+  wsWriteRawClientFrame(wsFrag, false, 1, true, "hello ");
+  wsWriteRawClientFrame(wsFrag, true, 9, true, "ping-mid");
+  wsWriteRawClientFrame(wsFrag, true, 0, true, "fragmented");
+  let (opPong, pongPay) = wsReadServerFrameSimple(wsFrag);
+  assertTrue("ws_interleaved_pong_op", opPong == 10);
+  assertEq("ws_interleaved_pong_pay", pongPay, "ping-mid");
+  let (opEcho, echoPay) = wsReadServerFrameSimple(wsFrag);
+  assertTrue("ws_frag_echo_op", opEcho == 1);
+  assertEq("ws_frag_echo_pay", echoPay, "ws-echo:hello fragmented");
+  // Unmasked client frame MUST trigger server Close 1002
+  wsWriteRawClientFrame(wsFrag, true, 1, false, "unmasked!");
+  let (opClose, _) = wsReadServerFrameSimple(wsFrag);
+  assertTrue("ws_unmasked_close", opClose == 8);
+  tcpClose(wsFrag);
+
+  // 16. Astra v2 P1-3: WebSocket binary frame with NUL & 0xFF + fragmented binary + invalid UTF-8 text -> 1007
+  let wsBin = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("wsBin connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(wsBin, 2000);
+  let _ = tcpWrite(
+    wsBin,
+    "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+  );
+  let wsBin101 = readOneHttpResponse(wsBin);
+  assertTrue("ws_bin_101", strContains(wsBin101, "HTTP/1.1 101 Switching Protocols"));
+  // Single binary frame with A, NUL, B, 0xFF
+  let binPay = makeImmBytes([65, 0, 66, 255]);
+  wsWriteRawClientBytesFrame(wsBin, true, 2, true, binPay);
+  let (opBin, gotBin) = wsReadServerFrameBytes(wsBin);
+  assertTrue("ws_bin_opcode2", opBin == 2);
+  assertTrue("ws_bin_len4", immArrayLen(gotBin) == 4);
+  assertTrue("ws_bin_b0", immArrayGet(gotBin, 0) == 65);
+  assertTrue("ws_bin_b1_nul", immArrayGet(gotBin, 1) == 0);
+  assertTrue("ws_bin_b2", immArrayGet(gotBin, 2) == 66);
+  assertTrue("ws_bin_b3_ff", immArrayGet(gotBin, 3) == 255);
+  // Fragmented binary frame ([1, 0] + [2, 255]) with interleaved raw binary Ping ([0, 254])
+  wsWriteRawClientBytesFrame(wsBin, false, 2, true, makeImmBytes([1, 0]));
+  wsWriteRawClientBytesFrame(wsBin, true, 9, true, makeImmBytes([0, 254]));
+  wsWriteRawClientBytesFrame(wsBin, true, 0, true, makeImmBytes([2, 255]));
+  let (opRawPong, gotRawPong) = wsReadServerFrameBytes(wsBin);
+  assertTrue("ws_raw_pong_op", opRawPong == 10);
+  assertTrue("ws_raw_pong_bytes", immArrayLen(gotRawPong) == 2 && immArrayGet(gotRawPong, 0) == 0 && immArrayGet(gotRawPong, 1) == 254);
+  let (opFragBin, gotFragBin) = wsReadServerFrameBytes(wsBin);
+  assertTrue("ws_frag_bin_op2", opFragBin == 2);
+  assertTrue("ws_frag_bin_len4", immArrayLen(gotFragBin) == 4 && immArrayGet(gotFragBin, 1) == 0 && immArrayGet(gotFragBin, 3) == 255);
+  // Invalid UTF-8 in Text frame (opcode 1, bare 0xFF) MUST close with 1007
+  wsWriteRawClientBytesFrame(wsBin, true, 1, true, makeImmBytes([0xFF]));
+  let (opUtf8Close, closeBytes) = wsReadServerFrameBytes(wsBin);
+  assertTrue("ws_bad_utf8_close_op", opUtf8Close == 8);
+  assertTrue(
+    "ws_bad_utf8_close_1007",
+    immArrayLen(closeBytes) >= 2
+    && (((immArrayGet(closeBytes, 0) << 8) | immArrayGet(closeBytes, 1)) == 1007),
+  );
+  tcpClose(wsBin);
+
+  // 17. Astra v2 P1-1 & Edge cases: same-size same-mtime different-content If-Range, HEAD+Range,
+  // If-None-Match backslash opaque-tag, and parent :filepath param collision
+  let verResp1 = immToStr(sendRawOnce(port, "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  let verEtag1 = extractHeaderLineValue(verResp1, "etag: ");
+  assertTrue("ver_etag1_strong", strLen(verEtag1) > 4 && strByteAt(verEtag1, 0) == 34);
+  // Overwrite with same size ("UVWXYZ") AND pin identical mtime!
+  match writeFile(tmpDir + "/ver.txt", "UVWXYZ") {
+    Ok(_) -> (),
+    Err(e) -> panic("overwrite ver.txt failed: " + e),
+  };
+  let _ = run(command("touch", ["-t", "202311142213.20", tmpDir + "/ver.txt"]));
+  let verResp2 = immToStr(sendRawOnce(port, "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  let verEtag2 = extractHeaderLineValue(verResp2, "etag: ");
+  assertTrue("ver_etag_changes_on_content", verEtag1 != verEtag2);
+  // If-Range with old etag1 MUST return full 200 OK ("UVWXYZ"), NOT 206 ("WX")!
+  let verIfRange = immToStr(sendRawOnce(
+    port,
+    "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-3\r\nIf-Range: " + verEtag1 + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("ver_ifrange_full_200", strContains(verIfRange, "HTTP/1.1 200 OK"));
+  assertEq("ver_ifrange_full_body", strSlice(verIfRange, findHeaderEnd(verIfRange), strLen(verIfRange)), "UVWXYZ");
+  // HEAD with Range MUST ignore Range and return full 200 OK with Content-Length: 6 and 0 body bytes
+  let headRange = immToStr(sendRawOnce(
+    port,
+    "HEAD /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=2-3\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("head_range_200", strContains(headRange, "HTTP/1.1 200 OK"));
+  assertTrue("head_range_cl6", strContains(headRange, "content-length: 6"));
+  assertEq("head_range_empty_body", strSlice(headRange, findHeaderEnd(headRange), strLen(headRange)), "");
+  // RFC 9110 §8.8.3: opaque-tag ending with backslash BEFORE comma must NOT escape closing quote
+  let inmBackslash = immToStr(sendRawOnce(
+    port,
+    "GET /static/ver.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: \"abc\\\", " + verEtag2 + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("inm_backslash_304", strContains(inmBackslash, "HTTP/1.1 304 Not Modified"));
+  // Parent route with :filepath parameter MUST NOT collide with staticDirRoute wildcard
+  let fpCollision = immToStr(sendRawOnce(
+    port,
+    "GET /fp/parent-fp/collision/hello.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("static_parent_filepath_200", strContains(fpCollision, "HTTP/1.1 200 OK"));
+  assertTrue("static_parent_filepath_body", strContains(fpCollision, staticContent));
+
+  // 18. Astra v2 P1-2: 205 Reset Content emits Content-Length: 0 on keep-alive (no client timeout) + 101 isolated
+  let ka205 = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("ka205 connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(ka205, 1000);
+  let _ = tcpWrite(ka205, "GET /reset205 HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+  let r205 = readOneHttpResponse(ka205);
+  assertTrue("srv_205_status", strContains(r205, "HTTP/1.1 205 Reset Content"));
+  assertTrue("srv_205_cl0", strContains(r205, "content-length: 0"));
+  assertEq("srv_205_empty", strSlice(r205, findHeaderEnd(r205), strLen(r205)), "");
+  // Immediately reuse SAME keep-alive connection for a second request!
+  let _ = tcpWrite(ka205, "GET /ping HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  let after205 = immToStr(readAllBytesFromStream(ka205));
+  tcpClose(ka205);
+  assertTrue("after_205_ka_200", strContains(after205, "HTTP/1.1 200 OK"));
+  assertTrue("after_205_ka_pong", strContains(after205, "pong"));
+
+  let raw101 = immToStr(sendRawOnce(port, "GET /raw101 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("raw_101_blocked_500", strContains(raw101, "HTTP/1.1 500 Internal Server Error"));
+
+  // 19. Remaining edge cases: early HEAD parse error has 0 body, absolute-form effective Host,
+  // HTTP/1.0 Connection: close, keep-alive closes, and nextChunkBufCap clamping
+  let earlyHead400 = immToStr(sendRawOnce(port, "HEAD /ping HTTP/1.1\r\nBad Header : x\r\n\r\n"));
+  assertTrue("early_head_400_status", strContains(earlyHead400, "HTTP/1.1 400 Bad Request"));
+  assertEq("early_head_400_empty_body", strSlice(earlyHead400, findHeaderEnd(earlyHead400), strLen(earlyHead400)), "");
+
+  let absHostResp = immToStr(sendRawOnce(
+    port,
+    "GET http://virtual.example:8443/host-echo HTTP/1.1\r\nHost: ignored.local\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("abs_host_200", strContains(absHostResp, "HTTP/1.1 200 OK"));
+  assertEq("abs_host_body", strSlice(absHostResp, findHeaderEnd(absHostResp), strLen(absHostResp)), "virtual.example:8443");
+
+  let http10CloseKa = immToStr(sendRawOnce(port, "GET /ping HTTP/1.0\r\nConnection: close, keep-alive\r\n\r\n"));
+  assertTrue("http10_close_beats_ka", strContains(http10CloseKa, "connection: close"));
+
+  assertTrue("cap_clamp", match nextChunkBufCap(8, 15, 16) { Some(v) -> v == 16, None -> false });
+  assertTrue("cap_exceed", match nextChunkBufCap(8, 17, 16) { None -> true, Some(_) -> false });
+
+  // 20. Astra v3 P1-2: BodyFile 206 with mismatched Content-Range total aborts BEFORE headers with 500
+  let stale206 = immToStr(sendRawOnce(port, "GET /stale-206-file HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("stale_bodyfile_206_500", strContains(stale206, "HTTP/1.1 500 Internal Server Error"));
+  assertTrue("stale_bodyfile_no_206", !strContains(stale206, "206 Partial Content"));
+
+  // 21. Astra v3 P1-3 & P2-7: WS Text frame with U+0000 + Close reason with U+0000 + IANA 1012 + oversized Ping Err + UTF-8 char-boundary truncation
+  let wsNul = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("wsNul connect failed: " + e),
+  };
+  let _ = tcpSetReadTimeout(wsNul, 2000);
+  let _ = tcpWrite(
+    wsNul,
+    "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+  );
+  let wsNul101 = readOneHttpResponse(wsNul);
+  assertTrue("ws_nul_101", strContains(wsNul101, "HTTP/1.1 101 Switching Protocols"));
+  // Text frame containing valid UTF-8 with embedded U+0000: [65, 0, 66]
+  wsWriteRawClientBytesFrame(wsNul, true, 1, true, makeImmBytes([65, 0, 66]));
+  let (opTxtNul, gotTxtNul) = wsReadServerFrameBytes(wsNul);
+  assertTrue("ws_text_nul_op1", opTxtNul == 1);
+  assertTrue(
+    "ws_text_nul_exact3",
+    immArrayLen(gotTxtNul) == 3
+    && immArrayGet(gotTxtNul, 0) == 65
+    && immArrayGet(gotTxtNul, 1) == 0
+    && immArrayGet(gotTxtNul, 2) == 66,
+  );
+  // Outbound Ping > 125 bytes MUST return Err from sendPing
+  wsWriteRawClientFrame(wsNul, true, 1, true, "__test_oversized_ping__");
+  let (opOvPing, ovPingTxt) = wsReadServerFrameSimple(wsNul);
+  assertTrue("ws_ov_ping_op1", opOvPing == 1);
+  assertEq("ws_ov_ping_err", ovPingTxt, "oversized-ping-rejected");
+  // Close frame with IANA code 1012 (0x03F4) + embedded U+0000 reason [65, 0, 66]
+  wsWriteRawClientBytesFrame(wsNul, true, 8, true, makeImmBytes([0x03, 0xF4, 65, 0, 66]));
+  let (opCl1012, gotCl1012) = wsReadServerFrameBytes(wsNul);
+  assertTrue("ws_close_1012_op8", opCl1012 == 8);
+  assertTrue(
+    "ws_close_1012_exact",
+    immArrayLen(gotCl1012) == 5
+    && (((immArrayGet(gotCl1012, 0) << 8) | immArrayGet(gotCl1012, 1)) == 1012)
+    && immArrayGet(gotCl1012, 2) == 65
+    && immArrayGet(gotCl1012, 3) == 0
+    && immArrayGet(gotCl1012, 4) == 66,
+  );
+  tcpClose(wsNul);
+
+  // UTF-8 char-boundary truncation of multi-byte Close reason (3-byte Chinese chars never split)
+  let cnBuf = bytesNew();
+  let ci = cell 0;
+  while (@ci < 50) {
+    bytesPushByte(cnBuf, 0xE4);
+    bytesPushByte(cnBuf, 0xBD);
+    bytesPushByte(cnBuf, 0xA0);
+    ci <- @ci + 1
+  };
+  let cnBytes = stringToImmBytes(stdBytesToString(cnBuf));
+  let trunc122 = utf8TruncateBytes(cnBytes, 122);
+  assertTrue("utf8_trunc_122_to_120", immArrayLen(trunc122) == 120);
+  assertTrue("utf8_trunc_valid", isValidUtf8Bytes(trunc122));
+
+  // 22. Astra v3 P2-5: readRequestHeadBlock errors (NUL 400 and oversized 431) preserve HEAD 0-byte body
+  let headNulPrefix = "HEAD /ping HTTP/1.1\r\nHost: a";
+  let headNulSuffix = "b\r\nConnection: close\r\n\r\n";
+  let hnArr = arrayNew(strLen(headNulPrefix) + 1 + strLen(headNulSuffix), 0);
+  let hi0 = cell 0;
+  while (@hi0 < strLen(headNulPrefix)) {
+    arraySet(hnArr, @hi0, strByteAt(headNulPrefix, @hi0));
+    hi0 <- @hi0 + 1
+  };
+  arraySet(hnArr, strLen(headNulPrefix), 0);
+  let hi1 = cell 0;
+  while (@hi1 < strLen(headNulSuffix)) {
+    arraySet(hnArr, strLen(headNulPrefix) + 1 + @hi1, strByteAt(headNulSuffix, @hi1));
+    hi1 <- @hi1 + 1
+  };
+  let headNulResp = immToStr(sendRawBytesOnce(port, arrayFreeze(hnArr)));
+  assertTrue("head_read_nul_400", strContains(headNulResp, "HTTP/1.1 400 Bad Request"));
+  assertEq("head_read_nul_empty_body", strSlice(headNulResp, findHeaderEnd(headNulResp), strLen(headNulResp)), "");
+
+  let bigHdrBuf = bytesNew();
+  let bhi = cell 0;
+  while (@bhi < 20000) {
+    bytesPushByte(bigHdrBuf, 97);
+    bhi <- @bhi + 1
+  };
+  let head431Resp = immToStr(sendRawOnce(
+    port,
+    "HEAD /ping HTTP/1.1\r\nHost: localhost\r\nX-Big: " + stdBytesToString(bigHdrBuf) + "\r\n\r\n",
+  ));
+  assertTrue("head_read_431", strContains(head431Resp, "HTTP/1.1 431 Request Header Fields Too Large"));
+  assertEq("head_read_431_empty_body", strSlice(head431Resp, findHeaderEnd(head431Resp), strLen(head431Resp)), "");
+
+  // 23. Astra v3 P2-6: Static file + GzipLayer HEAD consistency & If-None-Match against derived gzip ETag -> 304
+  let gzGetBig = immToStr(sendRawOnce(
+    port,
+    "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_get_200", strContains(gzGetBig, "HTTP/1.1 200 OK"));
+  assertTrue("gz_static_get_ce", strContains(gzGetBig, "content-encoding: gzip"));
+  let gzBigEtag = extractHeaderLineValue(gzGetBig, "etag: ");
+  let gzBigCl = extractHeaderLineValue(gzGetBig, "content-length: ");
+  assertTrue("gz_static_weak_etag", strContains(gzBigEtag, "-gzip\""));
+
+  let gzHeadBig = immToStr(sendRawOnce(
+    port,
+    "HEAD /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_head_200", strContains(gzHeadBig, "HTTP/1.1 200 OK"));
+  assertTrue("gz_static_head_ce", strContains(gzHeadBig, "content-encoding: gzip"));
+  assertEq("gz_static_head_etag_match", extractHeaderLineValue(gzHeadBig, "etag: "), gzBigEtag);
+  assertEq("gz_static_head_cl_match", extractHeaderLineValue(gzHeadBig, "content-length: "), gzBigCl);
+  assertEq("gz_static_head_empty_body", strSlice(gzHeadBig, findHeaderEnd(gzHeadBig), strLen(gzHeadBig)), "");
+
+  let gzInm304 = immToStr(sendRawOnce(
+    port,
+    "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + gzBigEtag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_inm_304", strContains(gzInm304, "HTTP/1.1 304 Not Modified"));
+  assertTrue("gz_static_inm_304_vary", strContains(gzInm304, "vary: Accept-Encoding"));
+  assertEq("gz_static_inm_304_empty", strSlice(gzInm304, findHeaderEnd(gzInm304), strLen(gzInm304)), "");
+
+  // Astra v4 P2-1: Deferred If-None-Match in GzipLayer
+  // (1) Uncompressed ETag + Accept-Encoding: gzip (GET & HEAD) MUST return 200 gzipped (NOT 304)
+  let rawGetBig = immToStr(sendRawOnce(
+    port,
+    "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("raw_static_get_200", strContains(rawGetBig, "HTTP/1.1 200 OK"));
+  let rawBigEtag = extractHeaderLineValue(rawGetBig, "etag: ");
+  assertTrue("raw_static_etag_differs_from_gz", rawBigEtag != gzBigEtag);
+
+  let gzInmRawGet = immToStr(sendRawOnce(
+    port,
+    "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + rawBigEtag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_inm_raw_get_200", strContains(gzInmRawGet, "HTTP/1.1 200 OK"));
+  assertTrue("gz_static_inm_raw_get_ce", strContains(gzInmRawGet, "content-encoding: gzip"));
+  assertTrue("gz_static_inm_raw_get_vary", strContains(gzInmRawGet, "vary: Accept-Encoding"));
+  assertEq("gz_static_inm_raw_get_etag", extractHeaderLineValue(gzInmRawGet, "etag: "), gzBigEtag);
+
+  let gzInmRawHead = immToStr(sendRawOnce(
+    port,
+    "HEAD /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + rawBigEtag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_inm_raw_head_200", strContains(gzInmRawHead, "HTTP/1.1 200 OK"));
+  assertTrue("gz_static_inm_raw_head_ce", strContains(gzInmRawHead, "content-encoding: gzip"));
+  assertTrue("gz_static_inm_raw_head_vary", strContains(gzInmRawHead, "vary: Accept-Encoding"));
+  assertEq("gz_static_inm_raw_head_etag", extractHeaderLineValue(gzInmRawHead, "etag: "), gzBigEtag);
+  assertEq("gz_static_inm_raw_head_cl", extractHeaderLineValue(gzInmRawHead, "content-length: "), gzBigCl);
+  assertEq("gz_static_inm_raw_head_empty", strSlice(gzInmRawHead, findHeaderEnd(gzInmRawHead), strLen(gzInmRawHead)), "");
+
+  // (2) If-None-Match: * with Accept-Encoding: gzip MUST return 304 WITH Vary: Accept-Encoding
+  //     for both compressed (>= minBytes) and uncompressed (< minBytes) static files
+  let gzInmStarBig = immToStr(sendRawOnce(
+    port,
+    "GET /static/big.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_inm_star_big_304", strContains(gzInmStarBig, "HTTP/1.1 304 Not Modified"));
+  assertTrue("gz_static_inm_star_big_vary", strContains(gzInmStarBig, "vary: Accept-Encoding"));
+  assertEq("gz_static_inm_star_big_etag", extractHeaderLineValue(gzInmStarBig, "etag: "), gzBigEtag);
+  assertEq("gz_static_inm_star_big_empty", strSlice(gzInmStarBig, findHeaderEnd(gzInmStarBig), strLen(gzInmStarBig)), "");
+
+  let gzInmStarSmall = immToStr(sendRawOnce(
+    port,
+    "GET /static/hello.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("gz_static_inm_star_small_304", strContains(gzInmStarSmall, "HTTP/1.1 304 Not Modified"));
+  assertTrue("gz_static_inm_star_small_vary", strContains(gzInmStarSmall, "vary: Accept-Encoding"));
+  assertEq("gz_static_inm_star_small_empty", strSlice(gzInmStarSmall, findHeaderEnd(gzInmStarSmall), strLen(gzInmStarSmall)), "");
+
+  // Astra v5 P2: If-None-Match: * / ETag-less 200 / Range precedence / Vary on uncompressed 304
+  let rawGetK1 = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_raw_200", strContains(rawGetK1, "HTTP/1.1 200 OK"));
+  let k1RawEtag = extractHeaderLineValue(rawGetK1, "etag: ");
+
+  let gzGetK1 = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_gz_200", strContains(gzGetK1, "HTTP/1.1 200 OK"));
+  let k1GzEtag = extractHeaderLineValue(gzGetK1, "etag: ");
+
+  // (1) 1024B static + gzip + If-None-Match: * + unsatisfiable Range: bytes=2000- -> 304 (NOT 416)
+  let k1StarBadRange = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nRange: bytes=2000-\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_star_bad_range_304", strContains(k1StarBadRange, "HTTP/1.1 304 Not Modified"));
+  assertTrue("k1_star_bad_range_vary", strContains(k1StarBadRange, "vary: Accept-Encoding"));
+  assertEq("k1_star_bad_range_etag", extractHeaderLineValue(k1StarBadRange, "etag: "), k1GzEtag);
+  assertEq("k1_star_bad_range_empty", strSlice(k1StarBadRange, findHeaderEnd(k1StarBadRange), strLen(k1StarBadRange)), "");
+
+  // (2) 1024B static + gzip + If-None-Match: * + valid Range: bytes=0-9 -> 304 + gzip ETag + Vary
+  let k1StarValidRange = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_star_valid_range_304", strContains(k1StarValidRange, "HTTP/1.1 304 Not Modified"));
+  assertTrue("k1_star_valid_range_vary", strContains(k1StarValidRange, "vary: Accept-Encoding"));
+  assertEq("k1_star_valid_range_etag", extractHeaderLineValue(k1StarValidRange, "etag: "), k1GzEtag);
+  assertEq("k1_star_valid_range_empty", strSlice(k1StarValidRange, findHeaderEnd(k1StarValidRange), strLen(k1StarValidRange)), "");
+
+  // (2b) Astra v7 P2-1: When gzip representation is selected (1024B >= minBytes) and If-None-Match misses
+  //      (e.g. raw uncompressed ETag), Range is ignored per RFC 9110 §14.2 and full 200 gzipped is returned
+  //      (never mixing gzip ETag evaluation with an uncompressed 206 slice).
+  let k1RawEtagRangeGz = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + k1RawEtag + "\r\nRange: bytes=0-2\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_raw_etag_range_gz_200", strContains(k1RawEtagRangeGz, "HTTP/1.1 200 OK"));
+  assertTrue("k1_raw_etag_range_gz_ce", strContains(k1RawEtagRangeGz, "content-encoding: gzip"));
+  assertTrue("k1_raw_etag_range_gz_vary", strContains(k1RawEtagRangeGz, "vary: Accept-Encoding"));
+  assertEq("k1_raw_etag_range_gz_etag", extractHeaderLineValue(k1RawEtagRangeGz, "etag: "), k1GzEtag);
+
+  // When uncompressed representation is selected (< minBytes, e.g. tiny.txt 10B < 32B) and If-None-Match misses,
+  // local Range slicing operates on that SAME uncompressed representation -> 206 + Vary (If-Range honored).
+  let tinyMissRange206 = immToStr(sendRawOnce(
+    port,
+    "GET /static/tiny.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("tiny_miss_range_206", strContains(tinyMissRange206, "HTTP/1.1 206 Partial Content"));
+  assertTrue("tiny_miss_range_cr", strContains(tinyMissRange206, "content-range: bytes 0-3/10"));
+  assertTrue("tiny_miss_range_vary", strContains(tinyMissRange206, "vary: Accept-Encoding"));
+  assertEq("tiny_miss_range_body", strSlice(tinyMissRange206, findHeaderEnd(tinyMissRange206), strLen(tinyMissRange206)), "0123");
+
+  let tinyIfRangeStale = immToStr(sendRawOnce(
+    port,
+    "GET /static/tiny.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nIf-Range: \"stale\"\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("tiny_if_range_stale_200", strContains(tinyIfRangeStale, "HTTP/1.1 200 OK"));
+  assertTrue("tiny_if_range_stale_vary", strContains(tinyIfRangeStale, "vary: Accept-Encoding"));
+  assertEq("tiny_if_range_stale_body", strSlice(tinyIfRangeStale, findHeaderEnd(tinyIfRangeStale), strLen(tinyIfRangeStale)), tinyStaticContent);
+
+  // (2c) Direct 206 (with and without Accept-Encoding: gzip) MUST preserve Vary: Accept-Encoding
+  let k1DirectRangeGz = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_direct_range_gz_206", strContains(k1DirectRangeGz, "HTTP/1.1 206 Partial Content"));
+  assertTrue("k1_direct_range_gz_vary", strContains(k1DirectRangeGz, "vary: Accept-Encoding"));
+
+  let k1DirectRangeRaw = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("k1_direct_range_raw_206", strContains(k1DirectRangeRaw, "HTTP/1.1 206 Partial Content"));
+  assertTrue("k1_direct_range_raw_vary", strContains(k1DirectRangeRaw, "vary: Accept-Encoding"));
+
+  // (2d) Astra v6/v7 P1: Counting handlers MUST be invoked EXACTLY ONCE on gzip + non-matching INM + Range
+  //      - Compressible 1024B handler -> full 200 gzipped with derived gzip ETag + Vary, count == 1
+  let cntRangeResp = immToStr(sendRawOnce(
+    port,
+    "GET /counted-range HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("counted_range_200_gz", strContains(cntRangeResp, "HTTP/1.1 200 OK"));
+  assertTrue("counted_range_ce_gz", strContains(cntRangeResp, "content-encoding: gzip"));
+  assertTrue("counted_range_vary", strContains(cntRangeResp, "vary: Accept-Encoding"));
+  assertEq("counted_range_etag_gz", extractHeaderLineValue(cntRangeResp, "etag: "), "W/\"cnt-v1-gzip\"");
+  assertTrue("counted_range_invoked_once", atomicLoad(cntRangeHits) == 1);
+
+  //      - Plain dynamic handler without Accept-Ranges -> full 200 gzipped, count == 1
+  let cntPlainResp = immToStr(sendRawOnce(
+    port,
+    "GET /counted-plain HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-9\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("counted_plain_200", strContains(cntPlainResp, "HTTP/1.1 200 OK"));
+  assertTrue("counted_plain_ce", strContains(cntPlainResp, "content-encoding: gzip"));
+  assertTrue("counted_plain_invoked_once", atomicLoad(cntPlainHits) == 1);
+
+  // (2e) Astra v7 P1: Multi-byte UTF-8 BodyText ("你好") sliced at bytes=0-0 returns raw BodyBytes [0xE4]
+  //      (NOT truncated BodyText) and invokes counting handler EXACTLY ONCE.
+  let utf8RawWire = sendRawOnce(
+    port,
+    "GET /counted-utf8-range HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-0\r\nConnection: close\r\n\r\n",
+  );
+  let utf8HdrEnd = findHeaderEndBytes(utf8RawWire);
+  let utf8Head = immSliceToStr(utf8RawWire, 0, utf8HdrEnd);
+  assertTrue("utf8_range_206", strContains(utf8Head, "HTTP/1.1 206 Partial Content"));
+  assertTrue("utf8_range_cr", strContains(utf8Head, "content-range: bytes 0-0/6"));
+  assertTrue("utf8_range_cl", strContains(utf8Head, "content-length: 1"));
+  assertTrue("utf8_range_vary", strContains(utf8Head, "vary: Accept-Encoding"));
+  assertTrue("utf8_range_body_len_1", immArrayLen(utf8RawWire) - utf8HdrEnd == 1);
+  assertTrue("utf8_range_byte_0xe4", immArrayGet(utf8RawWire, utf8HdrEnd) == 228);
+  assertTrue("utf8_range_invoked_once", atomicLoad(cntUtf8Hits) == 1);
+
+  // (2f) Astra v7 P2-2: BodyFile (offset=2, length=4) and BodyFile (length=-1) ignore local Range
+  //      under deferred If-None-Match and return the intact 200 representation (never 500 or bytes */-1).
+  let fileSliceResp = immToStr(sendRawOnce(
+    port,
+    "GET /file-slice HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-1\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("file_slice_200", strContains(fileSliceResp, "HTTP/1.1 200 OK"));
+  assertEq("file_slice_body", strSlice(fileSliceResp, findHeaderEnd(fileSliceResp), strLen(fileSliceResp)), "2345");
+
+  let fileUnknownResp = immToStr(sendRawOnce(
+    port,
+    "GET /file-unknown-len HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: \"nope\"\r\nRange: bytes=0-1\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("file_unknown_len_200", strContains(fileUnknownResp, "HTTP/1.1 200 OK"));
+  assertEq("file_unknown_len_body", strSlice(fileUnknownResp, findHeaderEnd(fileUnknownResp), strLen(fileUnknownResp)), staticContent);
+
+  // (3) Existing ETag-less 200 text route + If-None-Match: * -> 304 + Vary BOTH WITH and WITHOUT Accept-Encoding (404 stays 404)
+  let plainNoEtagStar = immToStr(sendRawOnce(
+    port,
+    "GET /ping HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("plain_no_etag_star_304", strContains(plainNoEtagStar, "HTTP/1.1 304 Not Modified"));
+  assertTrue("plain_no_etag_star_vary", strContains(plainNoEtagStar, "vary: Accept-Encoding"));
+  assertEq("plain_no_etag_star_empty", strSlice(plainNoEtagStar, findHeaderEnd(plainNoEtagStar), strLen(plainNoEtagStar)), "");
+
+  let plainNoAeStar = immToStr(sendRawOnce(
+    port,
+    "GET /ping HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("plain_no_ae_star_304", strContains(plainNoAeStar, "HTTP/1.1 304 Not Modified"));
+  assertTrue("plain_no_ae_star_vary", strContains(plainNoAeStar, "vary: Accept-Encoding"));
+  assertEq("plain_no_ae_star_empty", strSlice(plainNoAeStar, findHeaderEnd(plainNoAeStar), strLen(plainNoAeStar)), "");
+
+  let missingStar404 = immToStr(sendRawOnce(
+    port,
+    "GET /definitely-missing HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("missing_star_stays_404", strContains(missingStar404, "HTTP/1.1 404 Not Found"));
+
+  let missingNoAeStar404 = immToStr(sendRawOnce(
+    port,
+    "GET /definitely-missing HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("missing_no_ae_star_stays_404", strContains(missingNoAeStar404, "HTTP/1.1 404 Not Found"));
+
+  // (4) Static file WITHOUT Accept-Encoding: gzip + matching raw ETag -> 304 WITH Vary: Accept-Encoding
+  let rawInm304 = immToStr(sendRawOnce(
+    port,
+    "GET /static/k1.txt HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: " + k1RawEtag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("raw_static_inm_304", strContains(rawInm304, "HTTP/1.1 304 Not Modified"));
+  assertTrue("raw_static_inm_304_vary", strContains(rawInm304, "vary: Accept-Encoding"));
+  assertEq("raw_static_inm_304_etag", extractHeaderLineValue(rawInm304, "etag: "), k1RawEtag);
+  assertEq("raw_static_inm_304_empty", strSlice(rawInm304, findHeaderEnd(rawInm304), strLen(rawInm304)), "");
+
+  // 24. Clean graceful shutdown + idempotent repeated stopServerGraceful
+  let stClean = stopServerGraceful(srv);
+  assertTrue("shutdown_clean", match stClean { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false });
+  let stClean2 = stopServerGraceful(srv);
+  assertTrue("shutdown_clean_idempotent", match stClean2 { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false });
+  let _ = removeFile(outsideFile);
+  let _ = removeDirAll(tmpDir);
+  ()
 }
 
 /// P2-4 (`maxRequestsPerConn` close header) & P1-5 (exact 20ms grace period + sole-owner shutdown)
 def testMaxReqAndBoundedShutdown(): Void = {
-    let inHandler = atomicNew(0);
-    let r0 = match buildRouter((), [
-        get("/fast", () -> "ok"),
-        get("/slow", () -> {
-            atomicStore(inHandler, 1);
-            sleepMs(260);
-            "done"
-        }),
-    ]) {
-        Ok(r) -> r,
-        Err(e) -> panic(e),
-    };
-    let cfg0 = serverConfig("127.0.0.1", 0);
-    let cfg = ServerConfig {
-        host: cfg0.host,
-        port: 0,
-        maxConns: 8,
-        ioWorkers: 2,
-        keepAliveTimeoutMs: 500,
-        readTimeoutMs: 500,
-        writeTimeoutMs: 1000,
-        maxHeaderBytes: cfg0.maxHeaderBytes,
-        maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096,
-        maxRequestsPerConn: 2,
-        shutdownGraceMs: 20,
-    };
-    let srv = match startServer(cfg, r0) {
-        Ok(s) -> s,
-        Err(e) -> panic("startServer2 failed: " + e),
-    };
-    let port = runningServerPort(srv);
+  let inHandler = atomicNew(0);
+  let r0 = match buildRouter((), [
+    get("/fast", () -> "ok"),
+    get("/slow", () -> {
+      atomicStore(inHandler, 1);
+      sleepMs(260);
+      "done"
+    }),
+  ]) {
+    Ok(r) -> r,
+    Err(e) -> panic(e),
+  };
+  let cfg0 = serverConfig("127.0.0.1", 0);
+  let cfg = ServerConfig {
+    host: cfg0.host,
+    port: 0,
+    maxConns: 8,
+    ioWorkers: 2,
+    keepAliveTimeoutMs: 500,
+    readTimeoutMs: 500,
+    writeTimeoutMs: 1000,
+    maxHeaderBytes: cfg0.maxHeaderBytes,
+    maxHeaderCount: cfg0.maxHeaderCount,
+    maxBodyBytes: 4096,
+    maxRequestsPerConn: 2,
+    shutdownGraceMs: 20,
+  };
+  let srv = match startServer(cfg, r0) {
+    Ok(s) -> s,
+    Err(e) -> panic("startServer2 failed: " + e),
+  };
+  let port = runningServerPort(srv);
 
-    // P2-4: 1st request keeps connection alive, 2nd (maxRequestsPerConn) sends Connection: close
-    let c = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic(e),
-    };
-    let _ = tcpSetReadTimeout(c, 2000);
-    let _ = tcpWrite(c, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-    let r1 = readOneHttpResponse(c);
-    assertTrue("maxreq_1_ka", strContains(r1, "connection: keep-alive"));
-    let _ = tcpWrite(c, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-    let r2 = immToStr(readAllBytesFromStream(c));
-    tcpClose(c);
-    assertTrue("maxreq_2_close", strContains(r2, "connection: close"));
+  // P2-4: 1st request keeps connection alive, 2nd (maxRequestsPerConn) sends Connection: close
+  let c = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic(e),
+  };
+  let _ = tcpSetReadTimeout(c, 2000);
+  let _ = tcpWrite(c, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+  let r1 = readOneHttpResponse(c);
+  assertTrue("maxreq_1_ka", strContains(r1, "connection: keep-alive"));
+  let _ = tcpWrite(c, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+  let r2 = immToStr(readAllBytesFromStream(c));
+  tcpClose(c);
+  assertTrue("maxreq_2_close", strContains(r2, "connection: close"));
 
-    // P1-5: Launch a slow in-flight request (260ms), then call stopServerGraceful with 20ms grace.
-    // Must return ShutdownTimedOut right around 20ms (< 100ms, NOT 155ms!), and cancelled handler
-    // must NOT write a response after cancellation.
-    let clientSawDone = atomicNew(0);
-    let _ = spawn(() -> {
-        let resp = immToStr(sendRawOnce(port, "GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-        if (strContains(resp, "done")) {
-            atomicStore(clientSawDone, 1)
-        } else ();
-        ()
-    });
-    let waitStart = monotonicMs();
-    while (atomicLoad(inHandler) == 0 && monotonicMs() - waitStart < 1000) {
-        sleepMs(2)
-    };
-    assertTrue("slow_handler_entered", atomicLoad(inHandler) == 1);
-    let t0 = monotonicMs();
-    let shutRes = stopServerGraceful(srv);
-    let elapsed = monotonicMs() - t0;
-    assertTrue("bounded_shutdown_timedout", match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false });
-    assertTrue("bounded_shutdown_strict_deadline", elapsed < 100);
-    // Repeated stopServerGraceful must return the cached ShutdownTimedOut immediately (idempotent)
-    let tRepeat = monotonicMs();
-    let shutRes2 = stopServerGraceful(srv);
-    assertTrue("bounded_shutdown_idempotent", shutRes2 == shutRes);
-    assertTrue("bounded_shutdown_idempotent_fast", monotonicMs() - tRepeat < 25);
-    // Verify unified background reaper completes actorStop(acceptActor) after handler wakes
-    let reapWaitStart = monotonicMs();
-    let reaped = cell false;
-    while (!@reaped && monotonicMs() - reapWaitStart < 1000) {
-        match chanTryRecv(srv.reapDoneChan) {
-            Some(_) -> reaped <- true,
-            None -> sleepMs(5),
-        }
-    };
-    assertTrue("unified_reaper_stopped_accept_actor", @reaped);
-    assertTrue("cancelled_handler_skipped_write", atomicLoad(clientSawDone) == 0)
+  // P1-5: Launch a slow in-flight request (260ms), then call stopServerGraceful with 20ms grace.
+  // Must return ShutdownTimedOut right around 20ms (< 100ms, NOT 155ms!), and cancelled handler
+  // must NOT write a response after cancellation.
+  let clientSawDone = atomicNew(0);
+  let _ = spawn(() -> {
+    let resp = immToStr(sendRawOnce(port, "GET /slow HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+    if (strContains(resp, "done")) {
+      atomicStore(clientSawDone, 1)
+    } else ();
+    ()
+  });
+  let waitStart = monotonicMs();
+  while (atomicLoad(inHandler) == 0 && monotonicMs() - waitStart < 1000) {
+    sleepMs(2)
+  };
+  assertTrue("slow_handler_entered", atomicLoad(inHandler) == 1);
+  let t0 = monotonicMs();
+  let shutRes = stopServerGraceful(srv);
+  let elapsed = monotonicMs() - t0;
+  assertTrue("bounded_shutdown_timedout", match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false });
+  assertTrue("bounded_shutdown_strict_deadline", elapsed < 100);
+  // Repeated stopServerGraceful must return the cached ShutdownTimedOut immediately (idempotent)
+  let tRepeat = monotonicMs();
+  let shutRes2 = stopServerGraceful(srv);
+  assertTrue("bounded_shutdown_idempotent", shutRes2 == shutRes);
+  assertTrue("bounded_shutdown_idempotent_fast", monotonicMs() - tRepeat < 25);
+  // Verify unified background reaper completes actorStop(acceptActor) after handler wakes
+  let reapWaitStart = monotonicMs();
+  let reaped = cell false;
+  while (!@reaped && monotonicMs() - reapWaitStart < 1000) {
+    match chanTryRecv(srv.reapDoneChan) {
+      Some(_) -> reaped <- true,
+      None -> sleepMs(5),
+    }
+  };
+  assertTrue("unified_reaper_stopped_accept_actor", @reaped);
+  assertTrue("cancelled_handler_skipped_write", atomicLoad(clientSawDone) == 0)
 }
 
 /// FIPS 180-4 SHA-256 known-vector tests for `staticSha256Hex` (64-bit `Int` safe 32-bit masking).
 def testStaticSha256Vectors(): Void = {
-    let hEmpty = staticSha256Hex(stringToImmBytes(""));
-    assertEq(
-        "sha256_empty_full",
-        hEmpty,
-        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    );
-    assertEq("sha256_empty_128", strSlice(hEmpty, 0, 32), "e3b0c44298fc1c149afbf4c8996fb924");
+  let hEmpty = staticSha256Hex(stringToImmBytes(""));
+  assertEq(
+    "sha256_empty_full",
+    hEmpty,
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  );
+  assertEq("sha256_empty_128", strSlice(hEmpty, 0, 32), "e3b0c44298fc1c149afbf4c8996fb924");
 
-    let hAbc = staticSha256Hex(stringToImmBytes("abc"));
-    assertEq(
-        "sha256_abc_full",
-        hAbc,
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-    );
-    assertEq("sha256_abc_128", strSlice(hAbc, 0, 32), "ba7816bf8f01cfea414140de5dae2223");
+  let hAbc = staticSha256Hex(stringToImmBytes("abc"));
+  assertEq(
+    "sha256_abc_full",
+    hAbc,
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+  assertEq("sha256_abc_128", strSlice(hAbc, 0, 32), "ba7816bf8f01cfea414140de5dae2223");
 
-    let hTwoBlock = staticSha256Hex(
-        stringToImmBytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-    );
-    assertEq(
-        "sha256_two_block_full",
-        hTwoBlock,
-        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
-    )
+  let hTwoBlock = staticSha256Hex(
+    stringToImmBytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+  );
+  assertEq(
+    "sha256_two_block_full",
+    hTwoBlock,
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+  )
 }
 
 def testStaticGzSidecar(): Void = {
-    let dir = "/tmp/web_sdr_gz_sidecar_" + intToStr(nowMs() & 2147483647);
-    let _ = mkdirAll(dir);
-    let rawJs = "export const bundle = 'precompressed sidecar payload repeated repeated repeated repeated';\n";
-    let _ = writeFile(dir + "/bundle.js", rawJs);
-    let gzBuf = bytesNew();
-    let gzBytes = match gzipCompressLevel(bytesFromString(rawJs), 9) {
-        Ok(CompMkBytes(arr, n)) -> {
-            let out = arrayNew(n, 0);
-            let i = cell 0;
-            while (@i < n) {
-                let b = immArrayGet(arr, @i) & 255;
-                arraySet(out, @i, b);
-                bytesPushByte(gzBuf, b);
-                i <- @i + 1
-            };
-            arrayFreeze(out)
-        },
-        Err(_) -> panic("sidecar gzipCompressLevel failed"),
-    };
-    let _ = writeFileBytes(dir + "/bundle.js.gz", gzBuf);
+  let dir = "/tmp/web_sdr_gz_sidecar_" + intToStr(nowMs() & 2147483647);
+  let _ = mkdirAll(dir);
+  let rawJs = "export const bundle = 'precompressed sidecar payload repeated repeated repeated repeated';\n";
+  let _ = writeFile(dir + "/bundle.js", rawJs);
+  let gzBuf = bytesNew();
+  let gzBytes = match gzipCompressLevel(bytesFromString(rawJs), 9) {
+    Ok(CompMkBytes(arr, n)) -> {
+      let out = arrayNew(n, 0);
+      let i = cell 0;
+      while (@i < n) {
+        let b = immArrayGet(arr, @i) & 255;
+        arraySet(out, @i, b);
+        bytesPushByte(gzBuf, b);
+        i <- @i + 1
+      };
+      arrayFreeze(out)
+    },
+    Err(_) -> panic("sidecar gzipCompressLevel failed"),
+  };
+  let _ = writeFileBytes(dir + "/bundle.js.gz", gzBuf);
 
-    let r0 = match buildRouter((), [staticDirRoute("/assets", dir)]) {
-        Ok(r) -> r,
-        Err(e) -> panic(e),
-    };
-    let srv = match startServer(serverConfig("127.0.0.1", 0), routerLayer(gzipLayer(16, 6), r0)) {
-        Ok(s) -> s,
-        Err(e) -> panic(e),
-    };
-    let port = runningServerPort(srv);
+  let r0 = match buildRouter((), [staticDirRoute("/assets", dir)]) {
+    Ok(r) -> r,
+    Err(e) -> panic(e),
+  };
+  let srv = match startServer(serverConfig("127.0.0.1", 0), routerLayer(gzipLayer(16, 6), r0)) {
+    Ok(s) -> s,
+    Err(e) -> panic(e),
+  };
+  let port = runningServerPort(srv);
 
-    // 1. Accept-Encoding: gzip serves bundle.js.gz directly with text/javascript + -gz ETag + Vary
-    let gzRaw = sendRawOnce(port, "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
-    let gzStr = immToStr(gzRaw);
-    let gzHdrEnd = findHeaderEnd(gzStr);
-    assertTrue("sidecar_hdr_end", gzHdrEnd > 0);
-    assertTrue("sidecar_200", strContains(gzStr, "HTTP/1.1 200 OK"));
-    assertTrue("sidecar_ce_gzip", strContains(gzStr, "content-encoding: gzip"));
-    assertTrue("sidecar_ct_js", strContains(gzStr, "content-type: text/javascript; charset=utf-8"));
-    assertTrue("sidecar_vary", strContains(gzStr, "vary: Accept-Encoding"));
-    let gzEtag = extractHeaderLineValue(gzStr, "etag: ");
-    assertTrue("sidecar_etag_gz", strContains(gzEtag, "-gz\""));
-    let gzBodyLen = immArrayLen(gzRaw) - gzHdrEnd;
-    assertTrue("sidecar_exact_len", gzBodyLen == immArrayLen(gzBytes));
-    let gzSliceMut = arrayNew(gzBodyLen, 0);
-    let gi = cell 0;
-    while (@gi < gzBodyLen) {
-        arraySet(gzSliceMut, @gi, immArrayGet(gzRaw, gzHdrEnd + @gi));
-        gi <- @gi + 1
-    };
-    let gzSlice = arrayFreeze(gzSliceMut);
-    match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
-        Ok(dec) -> assertEq("sidecar_roundtrip", bytesToString(dec), rawJs),
-        Err(_) -> panic("sidecar gzipDecompress failed"),
-    };
+  // 1. Accept-Encoding: gzip serves bundle.js.gz directly with text/javascript + -gz ETag + Vary
+  let gzRaw = sendRawOnce(port, "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n");
+  let gzStr = immToStr(gzRaw);
+  let gzHdrEnd = findHeaderEnd(gzStr);
+  assertTrue("sidecar_hdr_end", gzHdrEnd > 0);
+  assertTrue("sidecar_200", strContains(gzStr, "HTTP/1.1 200 OK"));
+  assertTrue("sidecar_ce_gzip", strContains(gzStr, "content-encoding: gzip"));
+  assertTrue("sidecar_ct_js", strContains(gzStr, "content-type: text/javascript; charset=utf-8"));
+  assertTrue("sidecar_vary", strContains(gzStr, "vary: Accept-Encoding"));
+  let gzEtag = extractHeaderLineValue(gzStr, "etag: ");
+  assertTrue("sidecar_etag_gz", strContains(gzEtag, "-gz\""));
+  let gzBodyLen = immArrayLen(gzRaw) - gzHdrEnd;
+  assertTrue("sidecar_exact_len", gzBodyLen == immArrayLen(gzBytes));
+  let gzSliceMut = arrayNew(gzBodyLen, 0);
+  let gi = cell 0;
+  while (@gi < gzBodyLen) {
+    arraySet(gzSliceMut, @gi, immArrayGet(gzRaw, gzHdrEnd + @gi));
+    gi <- @gi + 1
+  };
+  let gzSlice = arrayFreeze(gzSliceMut);
+  match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
+    Ok(dec) -> assertEq("sidecar_roundtrip", bytesToString(dec), rawJs),
+    Err(_) -> panic("sidecar gzipDecompress failed"),
+  };
 
-    // 2. If-None-Match with sidecar ETag returns 304 Not Modified
-    let r304 = immToStr(sendRawOnce(
-        port,
-        "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + gzEtag + "\r\nConnection: close\r\n\r\n",
-    ));
-    assertTrue("sidecar_304", strContains(r304, "HTTP/1.1 304 Not Modified"));
+  // 2. If-None-Match with sidecar ETag returns 304 Not Modified
+  let r304 = immToStr(sendRawOnce(
+    port,
+    "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\nIf-None-Match: " + gzEtag + "\r\nConnection: close\r\n\r\n",
+  ));
+  assertTrue("sidecar_304", strContains(r304, "HTTP/1.1 304 Not Modified"));
 
-    // 3. Without Accept-Encoding: gzip, serves uncompressed bundle.js with Vary: Accept-Encoding
-    let rPlain = immToStr(sendRawOnce(port, "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    assertTrue("sidecar_plain_200", strContains(rPlain, "HTTP/1.1 200 OK"));
-    assertTrue("sidecar_plain_no_ce", !strContains(rPlain, "content-encoding: gzip"));
-    assertTrue("sidecar_plain_vary", strContains(rPlain, "vary: Accept-Encoding"));
-    assertTrue("sidecar_plain_body", strContains(rPlain, "precompressed sidecar payload"));
+  // 3. Without Accept-Encoding: gzip, serves uncompressed bundle.js with Vary: Accept-Encoding
+  let rPlain = immToStr(sendRawOnce(port, "GET /assets/bundle.js HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  assertTrue("sidecar_plain_200", strContains(rPlain, "HTTP/1.1 200 OK"));
+  assertTrue("sidecar_plain_no_ce", !strContains(rPlain, "content-encoding: gzip"));
+  assertTrue("sidecar_plain_vary", strContains(rPlain, "vary: Accept-Encoding"));
+  assertTrue("sidecar_plain_body", strContains(rPlain, "precompressed sidecar payload"));
 
-    stopServer(srv);
-    let _ = removeDirAll(dir);
-    ()
+  stopServer(srv);
+  let _ = removeDirAll(dir);
+  ()
 }
 
 /// Elastic per-connection dispatch: long-lived SSE + idle keep-alive connections exceeding legacy
 /// `ioWorkers` must NEVER starve subsequent requests while under `maxConns`.
 def testElasticConnsNoSseStarvation(): Void = {
-    let releaseSse = atomicNew(0);
-    let activeSse = atomicNew(0);
-    let r0 = match buildRouter((), [
-        get("/fast", () -> "fast-ok"),
-        get("/sse", () -> {
-            let sentFirst = cell false;
-            let _ = atomicAdd(activeSse, 1);
-            sseStream(() -> {
-                if (!@sentFirst) {
-                    sentFirst <- true;
-                    Some(sseEvent("init", "ready"))
-                } else {
-                    while (atomicLoad(releaseSse) == 0) {
-                        sleepMs(10)
-                    };
-                    None
-                }
-            })
-        }),
-    ]) {
-        Ok(r) -> r,
-        Err(e) -> panic(e),
-    };
-    let cfg0 = serverConfig("127.0.0.1", 0);
-    let cfg = ServerConfig {
-        host: cfg0.host,
-        port: 0,
-        maxConns: 16,
-        ioWorkers: 2,
-        keepAliveTimeoutMs: 5000,
-        readTimeoutMs: 5000,
-        writeTimeoutMs: 5000,
-        maxHeaderBytes: cfg0.maxHeaderBytes,
-        maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096,
-        maxRequestsPerConn: 10,
-        shutdownGraceMs: 1000,
-    };
-    let srv = match startServer(cfg, r0) {
-        Ok(s) -> s,
-        Err(e) -> panic("startServer elastic failed: " + e),
-    };
-    let port = runningServerPort(srv);
-
-    // Hold 4 long-lived SSE streams + 4 idle keep-alive sockets simultaneously (8 > ioWorkers=2).
-    let sseConns: Cell (List TcpStream) = cell Nil;
-    let i = cell 0;
-    while (@i < 4) {
-        let s = match tcpConnect("127.0.0.1", port) {
-            Ok(c) -> c,
-            Err(e) -> panic("sse connect failed: " + e),
-        };
-        let _ = tcpSetReadTimeout(s, 2000);
-        let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        sseConns <- Cons(s, @sseConns);
-        i <- @i + 1
-    };
-    let waitStart = monotonicMs();
-    while (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000) {
-        sleepMs(5)
-    };
-    assertTrue("elastic_4_sse_active", atomicLoad(activeSse) == 4);
-
-    let kaConns: Cell (List TcpStream) = cell Nil;
-    let j = cell 0;
-    while (@j < 4) {
-        let k = match tcpConnect("127.0.0.1", port) {
-            Ok(c) -> c,
-            Err(e) -> panic("ka connect failed: " + e),
-        };
-        let _ = tcpSetReadTimeout(k, 2000);
-        let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-        let rka = readOneHttpResponse(k);
-        assertTrue("elastic_ka_ok", strContains(rka, "fast-ok"));
-        kaConns <- Cons(k, @kaConns);
-        j <- @j + 1
-    };
-
-    // With 8 blocking connections active (4x legacy ioWorkers=2), connection #9 must respond immediately.
-    let t0 = monotonicMs();
-    let fastResp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-    let elapsed = monotonicMs() - t0;
-    assertTrue("elastic_fast_200", strContains(fastResp, "HTTP/1.1 200 OK") && strContains(fastResp, "fast-ok"));
-    assertTrue("elastic_fast_no_starvation", elapsed < 500);
-
-    // Release SSE and close client sockets cleanly.
-    atomicStore(releaseSse, 1);
-    let cs = cell @sseConns;
-    while (match @cs { Nil -> false, Cons(_, _) -> true }) {
-        match @cs {
-            Nil -> (),
-            Cons(s, rest) -> {
-                tcpClose(s);
-                cs <- rest
-            },
+  let releaseSse = atomicNew(0);
+  let activeSse = atomicNew(0);
+  let r0 = match buildRouter((), [
+    get("/fast", () -> "fast-ok"),
+    get("/sse", () -> {
+      let sentFirst = cell false;
+      let _ = atomicAdd(activeSse, 1);
+      sseStream(() -> {
+        if (!@sentFirst) {
+          sentFirst <- true;
+          Some(sseEvent("init", "ready"))
+        } else {
+          while (atomicLoad(releaseSse) == 0) {
+            sleepMs(10)
+          };
+          None
         }
+      })
+    }),
+  ]) {
+    Ok(r) -> r,
+    Err(e) -> panic(e),
+  };
+  let cfg0 = serverConfig("127.0.0.1", 0);
+  let cfg = ServerConfig {
+    host: cfg0.host,
+    port: 0,
+    maxConns: 16,
+    ioWorkers: 2,
+    keepAliveTimeoutMs: 5000,
+    readTimeoutMs: 5000,
+    writeTimeoutMs: 5000,
+    maxHeaderBytes: cfg0.maxHeaderBytes,
+    maxHeaderCount: cfg0.maxHeaderCount,
+    maxBodyBytes: 4096,
+    maxRequestsPerConn: 10,
+    shutdownGraceMs: 1000,
+  };
+  let srv = match startServer(cfg, r0) {
+    Ok(s) -> s,
+    Err(e) -> panic("startServer elastic failed: " + e),
+  };
+  let port = runningServerPort(srv);
+
+  // Hold 4 long-lived SSE streams + 4 idle keep-alive sockets simultaneously (8 > ioWorkers=2).
+  let sseConns: Cell (List TcpStream) = cell Nil;
+  let i = cell 0;
+  while (@i < 4) {
+    let s = match tcpConnect("127.0.0.1", port) {
+      Ok(c) -> c,
+      Err(e) -> panic("sse connect failed: " + e),
     };
-    let ks = cell @kaConns;
-    while (match @ks { Nil -> false, Cons(_, _) -> true }) {
-        match @ks {
-            Nil -> (),
-            Cons(k, rest) -> {
-                tcpClose(k);
-                ks <- rest
-            },
-        }
+    let _ = tcpSetReadTimeout(s, 2000);
+    let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    sseConns <- Cons(s, @sseConns);
+    i <- @i + 1
+  };
+  let waitStart = monotonicMs();
+  while (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000) {
+    sleepMs(5)
+  };
+  assertTrue("elastic_4_sse_active", atomicLoad(activeSse) == 4);
+
+  let kaConns: Cell (List TcpStream) = cell Nil;
+  let j = cell 0;
+  while (@j < 4) {
+    let k = match tcpConnect("127.0.0.1", port) {
+      Ok(c) -> c,
+      Err(e) -> panic("ka connect failed: " + e),
     };
-    let shut = stopServerGraceful(srv);
-    assertTrue("elastic_shutdown_clean", match shut { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false })
+    let _ = tcpSetReadTimeout(k, 2000);
+    let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+    let rka = readOneHttpResponse(k);
+    assertTrue("elastic_ka_ok", strContains(rka, "fast-ok"));
+    kaConns <- Cons(k, @kaConns);
+    j <- @j + 1
+  };
+
+  // With 8 blocking connections active (4x legacy ioWorkers=2), connection #9 must respond immediately.
+  let t0 = monotonicMs();
+  let fastResp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+  let elapsed = monotonicMs() - t0;
+  assertTrue("elastic_fast_200", strContains(fastResp, "HTTP/1.1 200 OK") && strContains(fastResp, "fast-ok"));
+  assertTrue("elastic_fast_no_starvation", elapsed < 500);
+
+  // Release SSE and close client sockets cleanly.
+  atomicStore(releaseSse, 1);
+  let cs = cell @sseConns;
+  while (match @cs { Nil -> false, Cons(_, _) -> true }) {
+    match @cs {
+      Nil -> (),
+      Cons(s, rest) -> {
+        tcpClose(s);
+        cs <- rest
+      },
+    }
+  };
+  let ks = cell @kaConns;
+  while (match @ks { Nil -> false, Cons(_, _) -> true }) {
+    match @ks {
+      Nil -> (),
+      Cons(k, rest) -> {
+        tcpClose(k);
+        ks <- rest
+      },
+    }
+  };
+  let shut = stopServerGraceful(srv);
+  assertTrue("elastic_shutdown_clean", match shut { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false })
 }
 
 /// M:N Fiber high-concurrency stress & regression test:
@@ -1771,509 +1771,509 @@ def testElasticConnsNoSseStarvation(): Void = {
 /// - Upgraded WebSocket connections survive idle periods longer than HTTP `readTimeoutMs`
 /// - Clean graceful shutdown (`ShutdownClean`) and bounded cancellation of active WS/SSE Fibers
 def testFiberHighConcurrencyAndCancellation(): Void = {
-    let releaseSse = atomicNew(0);
-    let activeSse = atomicNew(0);
-    let activeWs = atomicNew(0);
-    let r0 = match buildRouter((), [
-        get("/fast", () -> "fiber-fast-ok"),
-        get("/sse", () -> {
-            let stage = cell 0;
-            let _ = atomicAdd(activeSse, 1);
-            sseStream(() -> {
-                if (@stage == 0) {
-                    stage <- 1;
-                    Some(sseEvent("init", "ready"))
-                } else if (@stage == 1) {
-                    while (atomicLoad(releaseSse) == 0) {
-                        sleepMs(10)
-                    };
-                    stage <- 2;
-                    Some(sseEvent("done", "bye"))
-                } else {
-                    None
-                }
-            })
-        }),
-        get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
-            let _ = atomicAdd(activeWs, 1);
-            let running = cell true;
-            while (@running) {
-                match conn.recv() {
-                    Ok(WsFrameText { text, rawBytes: _ }) -> {
-                        let _ = conn.sendText("echo:" + text);
-                        ()
-                    },
-                    Ok(WsFrameClose { code, reason, reasonBytes: _ }) -> {
-                        let _ = conn.sendClose(code, reason);
-                        running <- false
-                    },
-                    _ -> running <- false,
-                }
-            }
-        })),
-    ]) {
-        Ok(r) -> r,
-        Err(e) -> panic(e),
-    };
-    let cfg0 = serverConfig("127.0.0.1", 0);
-    let cfg = ServerConfig {
-        host: cfg0.host,
-        port: 0,
-        maxConns: 256,
-        ioWorkers: 2,
-        keepAliveTimeoutMs: 5000,
-        readTimeoutMs: 250, // intentionally short: WebSockets must NOT time out after 250ms idle!
-        writeTimeoutMs: 5000,
-        maxHeaderBytes: cfg0.maxHeaderBytes,
-        maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096,
-        maxRequestsPerConn: 20,
-        shutdownGraceMs: 2000,
-    };
-    let srv = match startServer(cfg, r0) {
-        Ok(s) -> s,
-        Err(e) -> panic("startServer fiber stress failed: " + e),
-    };
-    let port = runningServerPort(srv);
-
-    // 1. Open 24 concurrent SSE streams
-    let sseCount = 24;
-    let sseOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
-    let si = cell 0;
-    while (@si < sseCount) {
-        let f = fiberSpawn(() -> {
-            let s = match tcpConnect("127.0.0.1", port) {
-                Ok(c) -> c,
-                Err(e) -> panic("fiber sse connect failed: " + e),
-            };
-            let _ = tcpSetReadTimeout(s, 5000);
-            let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
-            s
-        });
-        sseOpeners <- Cons(f, @sseOpeners);
-        si <- @si + 1
-    };
-    let sseConns = fiberWaitAll(@sseOpeners);
-    let sseWait0 = monotonicMs();
-    while (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000) {
-        sleepMs(5)
-    };
-    assertTrue("fiber_24_sse_active", atomicLoad(activeSse) == sseCount);
-
-    // 2. Open 24 concurrent Keep-Alive connections and issue request #1 on each
-    let kaCount = 24;
-    let kaOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
-    let ki = cell 0;
-    while (@ki < kaCount) {
-        let f = fiberSpawn(() -> {
-            let k = match tcpConnect("127.0.0.1", port) {
-                Ok(c) -> c,
-                Err(e) -> panic("fiber ka connect failed: " + e),
-            };
-            let _ = tcpSetReadTimeout(k, 5000);
-            let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-            let r1 = readOneHttpResponse(k);
-            assertTrue("fiber_ka_req1_ok", strContains(r1, "fiber-fast-ok"));
-            k
-        });
-        kaOpeners <- Cons(f, @kaOpeners);
-        ki <- @ki + 1
-    };
-    let kaConns = fiberWaitAll(@kaOpeners);
-
-    // 3. Open 24 concurrent WebSocket connections
-    let wsCount = 24;
-    let wsOpeners: Cell (List (Fiber (net.ws.WsConn TcpStream))) = cell Nil;
-    let wi = cell 0;
-    while (@wi < wsCount) {
-        let f = fiberSpawn(() -> match wsConnect("127.0.0.1", port, "/ws") {
-            Ok(c) -> c,
-            Err(e) -> panic("fiber wsConnect failed: " + e),
-        });
-        wsOpeners <- Cons(f, @wsOpeners);
-        wi <- @wi + 1
-    };
-    let wsConns = fiberWaitAll(@wsOpeners);
-    let wsWait0 = monotonicMs();
-    while (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000) {
-        sleepMs(5)
-    };
-    assertTrue("fiber_24_ws_active", atomicLoad(activeWs) == wsCount);
-
-    // 4. Sleep 320ms (> readTimeoutMs=250ms) while all 72 long-lived connections sit idle,
-    //    then verify 24 burst HTTP, Keep-Alive request #2, and all 24 WebSockets are still alive!
-    sleepMs(320);
-
-    let burstCount = 24;
-    let tBurst0 = monotonicMs();
-    let burstFibers: Cell (List (Fiber Bool)) = cell Nil;
-    let bi = cell 0;
-    while (@bi < burstCount) {
-        let f = fiberSpawn(() -> {
-            let resp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-            strContains(resp, "HTTP/1.1 200 OK") && strContains(resp, "fiber-fast-ok")
-        });
-        burstFibers <- Cons(f, @burstFibers);
-        bi <- @bi + 1
-    };
-    let burstOk = fiberWaitAll(@burstFibers);
-    let burstDt = monotonicMs() - tBurst0;
-    let bCur = cell burstOk;
-    while (match @bCur { Nil -> false, Cons(_, _) -> true }) {
-        match @bCur {
-            Nil -> (),
-            Cons(ok, rest) -> {
-                assertTrue("fiber_burst_ok", ok);
-                bCur <- rest
-            },
+  let releaseSse = atomicNew(0);
+  let activeSse = atomicNew(0);
+  let activeWs = atomicNew(0);
+  let r0 = match buildRouter((), [
+    get("/fast", () -> "fiber-fast-ok"),
+    get("/sse", () -> {
+      let stage = cell 0;
+      let _ = atomicAdd(activeSse, 1);
+      sseStream(() -> {
+        if (@stage == 0) {
+          stage <- 1;
+          Some(sseEvent("init", "ready"))
+        } else if (@stage == 1) {
+          while (atomicLoad(releaseSse) == 0) {
+            sleepMs(10)
+          };
+          stage <- 2;
+          Some(sseEvent("done", "bye"))
+        } else {
+          None
         }
-    };
-    assertTrue("fiber_burst_no_starvation", burstDt < 3000);
+      })
+    }),
+    get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
+      let _ = atomicAdd(activeWs, 1);
+      let running = cell true;
+      while (@running) {
+        match conn.recv() {
+          Ok(WsFrameText { text, rawBytes: _ }) -> {
+            let _ = conn.sendText("echo:" + text);
+            ()
+          },
+          Ok(WsFrameClose { code, reason, reasonBytes: _ }) -> {
+            let _ = conn.sendClose(code, reason);
+            running <- false
+          },
+          _ -> running <- false,
+        }
+      }
+    })),
+  ]) {
+    Ok(r) -> r,
+    Err(e) -> panic(e),
+  };
+  let cfg0 = serverConfig("127.0.0.1", 0);
+  let cfg = ServerConfig {
+    host: cfg0.host,
+    port: 0,
+    maxConns: 256,
+    ioWorkers: 2,
+    keepAliveTimeoutMs: 5000,
+    readTimeoutMs: 250, // intentionally short: WebSockets must NOT time out after 250ms idle!
+    writeTimeoutMs: 5000,
+    maxHeaderBytes: cfg0.maxHeaderBytes,
+    maxHeaderCount: cfg0.maxHeaderCount,
+    maxBodyBytes: 4096,
+    maxRequestsPerConn: 20,
+    shutdownGraceMs: 2000,
+  };
+  let srv = match startServer(cfg, r0) {
+    Ok(s) -> s,
+    Err(e) -> panic("startServer fiber stress failed: " + e),
+  };
+  let port = runningServerPort(srv);
 
-    // 5. Issue Keep-Alive request #2 on all 32 persistent connections concurrently, then close
-    let ka2Fibers: Cell (List (Fiber Bool)) = cell Nil;
-    let kCur = cell kaConns;
-    while (match @kCur { Nil -> false, Cons(_, _) -> true }) {
-        match @kCur {
-            Nil -> (),
-            Cons(k, rest) -> {
-                kCur <- rest;
-                let f = fiberSpawn(() -> {
-                    let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-                    let r2 = immToStr(readAllBytesFromStream(k));
-                    tcpClose(k);
-                    strContains(r2, "fiber-fast-ok")
-                });
-                ka2Fibers <- Cons(f, @ka2Fibers)
-            },
-        }
-    };
-    let ka2Res = fiberWaitAll(@ka2Fibers);
-    let k2Cur = cell ka2Res;
-    while (match @k2Cur { Nil -> false, Cons(_, _) -> true }) {
-        match @k2Cur {
-            Nil -> (),
-            Cons(ok, rest) -> {
-                assertTrue("fiber_ka_req2_ok", ok);
-                k2Cur <- rest
-            },
-        }
-    };
-
-    // 6. Verify all 32 WebSockets survived > readTimeoutMs idle and echo concurrently
-    let wsCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
-    let wCur = cell wsConns;
-    let wIdx = cell 0;
-    while (match @wCur { Nil -> false, Cons(_, _) -> true }) {
-        match @wCur {
-            Nil -> (),
-            Cons(ws, rest) -> {
-                let id = @wIdx;
-                wCur <- rest;
-                wIdx <- id + 1;
-                let f = fiberSpawn(() -> {
-                    let msg = "ws-fiber-" + intToStr(id);
-                    let ok = match wsSendTextMasked(ws, msg) {
-                        Err(_) -> false,
-                        Ok(_) -> match wsRecv(ws) {
-                            Ok(WsText(reply)) -> reply == "echo:" + msg,
-                            _ -> false,
-                        },
-                    };
-                    let _ = wsSendClose(ws, 1000, "done");
-                    wsClose(ws);
-                    ok
-                });
-                wsCheckFibers <- Cons(f, @wsCheckFibers)
-            },
-        }
-    };
-    let wsRes = fiberWaitAll(@wsCheckFibers);
-    let wrCur = cell wsRes;
-    while (match @wrCur { Nil -> false, Cons(_, _) -> true }) {
-        match @wrCur {
-            Nil -> (),
-            Cons(ok, rest) -> {
-                assertTrue("fiber_ws_echo_after_idle", ok);
-                wrCur <- rest
-            },
-        }
-    };
-
-    // 7. Release all 32 SSE streams, read final event, and verify ShutdownClean
-    atomicStore(releaseSse, 1);
-    let sseCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
-    let sCur = cell sseConns;
-    while (match @sCur { Nil -> false, Cons(_, _) -> true }) {
-        match @sCur {
-            Nil -> (),
-            Cons(s, rest) -> {
-                sCur <- rest;
-                let f = fiberSpawn(() -> {
-                    let body = immToStr(readAllBytesFromStream(s));
-                    tcpClose(s);
-                    strContains(body, "event: init") && strContains(body, "event: done")
-                });
-                sseCheckFibers <- Cons(f, @sseCheckFibers)
-            },
-        }
-    };
-    let sseRes = fiberWaitAll(@sseCheckFibers);
-    let srCur = cell sseRes;
-    while (match @srCur { Nil -> false, Cons(_, _) -> true }) {
-        match @srCur {
-            Nil -> (),
-            Cons(ok, rest) -> {
-                assertTrue("fiber_sse_complete", ok);
-                srCur <- rest
-            },
-        }
-    };
-    let shut1 = stopServerGraceful(srv);
-    assertTrue(
-        "fiber_96_conns_shutdown_clean",
-        match shut1 { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false },
-    );
-
-    // 8. Graceful shutdown cancellation wakes parked WebSocket & SSE Fibers cleanly
-    let cancelCfg = ServerConfig {
-        host: cfg0.host,
-        port: 0,
-        maxConns: 16,
-        ioWorkers: 2,
-        keepAliveTimeoutMs: 5000,
-        readTimeoutMs: 5000,
-        writeTimeoutMs: 5000,
-        maxHeaderBytes: cfg0.maxHeaderBytes,
-        maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096,
-        maxRequestsPerConn: 10,
-        shutdownGraceMs: 40,
-    };
-    let srvCancel = match startServer(cancelCfg, r0) {
-        Ok(s) -> s,
-        Err(e) -> panic("startServer cancel test failed: " + e),
-    };
-    let cPort = runningServerPort(srvCancel);
-    let stuckWs = match wsConnect("127.0.0.1", cPort, "/ws") {
+  // 1. Open 24 concurrent SSE streams
+  let sseCount = 24;
+  let sseOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
+  let si = cell 0;
+  while (@si < sseCount) {
+    let f = fiberSpawn(() -> {
+      let s = match tcpConnect("127.0.0.1", port) {
         Ok(c) -> c,
-        Err(e) -> panic("stuckWs connect failed: " + e),
-    };
-    let tShut0 = monotonicMs();
-    let shutCancel = stopServerGraceful(srvCancel);
-    let shutDt = monotonicMs() - tShut0;
-    assertTrue(
-        "fiber_ws_cancel_timedout",
-        match shutCancel { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
-    );
-    assertTrue("fiber_ws_cancel_bounded_deadline", shutDt < 250);
-    let reapWait0 = monotonicMs();
-    let reaped = cell false;
-    while (!@reaped && monotonicMs() - reapWait0 < 1500) {
-        match chanTryRecv(srvCancel.reapDoneChan) {
-            Some(_) -> reaped <- true,
-            None -> sleepMs(5),
-        }
-    };
-    assertTrue("fiber_ws_cancel_reaped_cleanly", @reaped);
-    wsClose(stuckWs)
+        Err(e) -> panic("fiber sse connect failed: " + e),
+      };
+      let _ = tcpSetReadTimeout(s, 5000);
+      let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
+      s
+    });
+    sseOpeners <- Cons(f, @sseOpeners);
+    si <- @si + 1
+  };
+  let sseConns = fiberWaitAll(@sseOpeners);
+  let sseWait0 = monotonicMs();
+  while (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000) {
+    sleepMs(5)
+  };
+  assertTrue("fiber_24_sse_active", atomicLoad(activeSse) == sseCount);
+
+  // 2. Open 24 concurrent Keep-Alive connections and issue request #1 on each
+  let kaCount = 24;
+  let kaOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
+  let ki = cell 0;
+  while (@ki < kaCount) {
+    let f = fiberSpawn(() -> {
+      let k = match tcpConnect("127.0.0.1", port) {
+        Ok(c) -> c,
+        Err(e) -> panic("fiber ka connect failed: " + e),
+      };
+      let _ = tcpSetReadTimeout(k, 5000);
+      let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+      let r1 = readOneHttpResponse(k);
+      assertTrue("fiber_ka_req1_ok", strContains(r1, "fiber-fast-ok"));
+      k
+    });
+    kaOpeners <- Cons(f, @kaOpeners);
+    ki <- @ki + 1
+  };
+  let kaConns = fiberWaitAll(@kaOpeners);
+
+  // 3. Open 24 concurrent WebSocket connections
+  let wsCount = 24;
+  let wsOpeners: Cell (List (Fiber (net.ws.WsConn TcpStream))) = cell Nil;
+  let wi = cell 0;
+  while (@wi < wsCount) {
+    let f = fiberSpawn(() -> match wsConnect("127.0.0.1", port, "/ws") {
+      Ok(c) -> c,
+      Err(e) -> panic("fiber wsConnect failed: " + e),
+    });
+    wsOpeners <- Cons(f, @wsOpeners);
+    wi <- @wi + 1
+  };
+  let wsConns = fiberWaitAll(@wsOpeners);
+  let wsWait0 = monotonicMs();
+  while (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000) {
+    sleepMs(5)
+  };
+  assertTrue("fiber_24_ws_active", atomicLoad(activeWs) == wsCount);
+
+  // 4. Sleep 320ms (> readTimeoutMs=250ms) while all 72 long-lived connections sit idle,
+  //    then verify 24 burst HTTP, Keep-Alive request #2, and all 24 WebSockets are still alive!
+  sleepMs(320);
+
+  let burstCount = 24;
+  let tBurst0 = monotonicMs();
+  let burstFibers: Cell (List (Fiber Bool)) = cell Nil;
+  let bi = cell 0;
+  while (@bi < burstCount) {
+    let f = fiberSpawn(() -> {
+      let resp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+      strContains(resp, "HTTP/1.1 200 OK") && strContains(resp, "fiber-fast-ok")
+    });
+    burstFibers <- Cons(f, @burstFibers);
+    bi <- @bi + 1
+  };
+  let burstOk = fiberWaitAll(@burstFibers);
+  let burstDt = monotonicMs() - tBurst0;
+  let bCur = cell burstOk;
+  while (match @bCur { Nil -> false, Cons(_, _) -> true }) {
+    match @bCur {
+      Nil -> (),
+      Cons(ok, rest) -> {
+        assertTrue("fiber_burst_ok", ok);
+        bCur <- rest
+      },
+    }
+  };
+  assertTrue("fiber_burst_no_starvation", burstDt < 3000);
+
+  // 5. Issue Keep-Alive request #2 on all 32 persistent connections concurrently, then close
+  let ka2Fibers: Cell (List (Fiber Bool)) = cell Nil;
+  let kCur = cell kaConns;
+  while (match @kCur { Nil -> false, Cons(_, _) -> true }) {
+    match @kCur {
+      Nil -> (),
+      Cons(k, rest) -> {
+        kCur <- rest;
+        let f = fiberSpawn(() -> {
+          let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+          let r2 = immToStr(readAllBytesFromStream(k));
+          tcpClose(k);
+          strContains(r2, "fiber-fast-ok")
+        });
+        ka2Fibers <- Cons(f, @ka2Fibers)
+      },
+    }
+  };
+  let ka2Res = fiberWaitAll(@ka2Fibers);
+  let k2Cur = cell ka2Res;
+  while (match @k2Cur { Nil -> false, Cons(_, _) -> true }) {
+    match @k2Cur {
+      Nil -> (),
+      Cons(ok, rest) -> {
+        assertTrue("fiber_ka_req2_ok", ok);
+        k2Cur <- rest
+      },
+    }
+  };
+
+  // 6. Verify all 32 WebSockets survived > readTimeoutMs idle and echo concurrently
+  let wsCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
+  let wCur = cell wsConns;
+  let wIdx = cell 0;
+  while (match @wCur { Nil -> false, Cons(_, _) -> true }) {
+    match @wCur {
+      Nil -> (),
+      Cons(ws, rest) -> {
+        let id = @wIdx;
+        wCur <- rest;
+        wIdx <- id + 1;
+        let f = fiberSpawn(() -> {
+          let msg = "ws-fiber-" + intToStr(id);
+          let ok = match wsSendTextMasked(ws, msg) {
+            Err(_) -> false,
+            Ok(_) -> match wsRecv(ws) {
+              Ok(WsText(reply)) -> reply == "echo:" + msg,
+              _ -> false,
+            },
+          };
+          let _ = wsSendClose(ws, 1000, "done");
+          wsClose(ws);
+          ok
+        });
+        wsCheckFibers <- Cons(f, @wsCheckFibers)
+      },
+    }
+  };
+  let wsRes = fiberWaitAll(@wsCheckFibers);
+  let wrCur = cell wsRes;
+  while (match @wrCur { Nil -> false, Cons(_, _) -> true }) {
+    match @wrCur {
+      Nil -> (),
+      Cons(ok, rest) -> {
+        assertTrue("fiber_ws_echo_after_idle", ok);
+        wrCur <- rest
+      },
+    }
+  };
+
+  // 7. Release all 32 SSE streams, read final event, and verify ShutdownClean
+  atomicStore(releaseSse, 1);
+  let sseCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
+  let sCur = cell sseConns;
+  while (match @sCur { Nil -> false, Cons(_, _) -> true }) {
+    match @sCur {
+      Nil -> (),
+      Cons(s, rest) -> {
+        sCur <- rest;
+        let f = fiberSpawn(() -> {
+          let body = immToStr(readAllBytesFromStream(s));
+          tcpClose(s);
+          strContains(body, "event: init") && strContains(body, "event: done")
+        });
+        sseCheckFibers <- Cons(f, @sseCheckFibers)
+      },
+    }
+  };
+  let sseRes = fiberWaitAll(@sseCheckFibers);
+  let srCur = cell sseRes;
+  while (match @srCur { Nil -> false, Cons(_, _) -> true }) {
+    match @srCur {
+      Nil -> (),
+      Cons(ok, rest) -> {
+        assertTrue("fiber_sse_complete", ok);
+        srCur <- rest
+      },
+    }
+  };
+  let shut1 = stopServerGraceful(srv);
+  assertTrue(
+    "fiber_96_conns_shutdown_clean",
+    match shut1 { ShutdownClean -> true, ShutdownTimedOut { remainingConns: _ } -> false },
+  );
+
+  // 8. Graceful shutdown cancellation wakes parked WebSocket & SSE Fibers cleanly
+  let cancelCfg = ServerConfig {
+    host: cfg0.host,
+    port: 0,
+    maxConns: 16,
+    ioWorkers: 2,
+    keepAliveTimeoutMs: 5000,
+    readTimeoutMs: 5000,
+    writeTimeoutMs: 5000,
+    maxHeaderBytes: cfg0.maxHeaderBytes,
+    maxHeaderCount: cfg0.maxHeaderCount,
+    maxBodyBytes: 4096,
+    maxRequestsPerConn: 10,
+    shutdownGraceMs: 40,
+  };
+  let srvCancel = match startServer(cancelCfg, r0) {
+    Ok(s) -> s,
+    Err(e) -> panic("startServer cancel test failed: " + e),
+  };
+  let cPort = runningServerPort(srvCancel);
+  let stuckWs = match wsConnect("127.0.0.1", cPort, "/ws") {
+    Ok(c) -> c,
+    Err(e) -> panic("stuckWs connect failed: " + e),
+  };
+  let tShut0 = monotonicMs();
+  let shutCancel = stopServerGraceful(srvCancel);
+  let shutDt = monotonicMs() - tShut0;
+  assertTrue(
+    "fiber_ws_cancel_timedout",
+    match shutCancel { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
+  );
+  assertTrue("fiber_ws_cancel_bounded_deadline", shutDt < 250);
+  let reapWait0 = monotonicMs();
+  let reaped = cell false;
+  while (!@reaped && monotonicMs() - reapWait0 < 1500) {
+    match chanTryRecv(srvCancel.reapDoneChan) {
+      Some(_) -> reaped <- true,
+      None -> sleepMs(5),
+    }
+  };
+  assertTrue("fiber_ws_cancel_reaped_cleanly", @reaped);
+  wsClose(stuckWs)
 }
 
 def testFiberBodyStreamFairnessAndSseCancel(): Void = {
-    let prodDoneV11 = atomicNew(0);
-    let prodFramesV11 = atomicNew(0);
-    let prodDoneV10 = atomicNew(0);
-    let prodFramesV10 = atomicNew(0);
-    let emptyProdDone = atomicNew(0);
-    let emptyPolls = atomicNew(0);
-    let sseOpenCount = atomicNew(0);
-    let sseRelease = atomicNew(0);
+  let prodDoneV11 = atomicNew(0);
+  let prodFramesV11 = atomicNew(0);
+  let prodDoneV10 = atomicNew(0);
+  let prodFramesV10 = atomicNew(0);
+  let emptyProdDone = atomicNew(0);
+  let emptyPolls = atomicNew(0);
+  let sseOpenCount = atomicNew(0);
+  let sseRelease = atomicNew(0);
 
-    let r0 = match buildRouter(
-        (),
-        [
-            get("/fast", (_: RequestParts) -> responseText(200, "fast-ok")),
-            get(
-                "/sse-spin-11",
-                (_: RequestParts) -> {
-                    let _ = fiberSpawn(() -> {
-                        atomicStore(prodDoneV11, 1);
-                        ()
-                    });
-                    let emittedFinal = cell false;
-                    sseStream(() ->
-                        if (@emittedFinal) {
-                            None
-                        } else if (atomicLoad(prodDoneV11) != 0) {
-                            emittedFinal <- true;
-                            Some("data: producer-ran-11\n\n")
-                        } else {
-                            let c = atomicAdd(prodFramesV11, 1) + 1;
-                            if (c >= 512) {
-                                emittedFinal <- true;
-                                Some("data: starved-cap-512\n\n")
-                            } else {
-                                Some(": keepalive\n\n")
-                            }
-                        }
-                    )
-                },
-            ),
-            get(
-                "/sse-spin-10",
-                (_: RequestParts) -> {
-                    let _ = fiberSpawn(() -> {
-                        atomicStore(prodDoneV10, 1);
-                        ()
-                    });
-                    let emittedFinal = cell false;
-                    sseStream(() ->
-                        if (@emittedFinal) {
-                            None
-                        } else if (atomicLoad(prodDoneV10) != 0) {
-                            emittedFinal <- true;
-                            Some("data: producer-ran-10\n\n")
-                        } else {
-                            let c = atomicAdd(prodFramesV10, 1) + 1;
-                            if (c >= 512) {
-                                emittedFinal <- true;
-                                Some("data: starved-cap-512\n\n")
-                            } else {
-                                Some(": keepalive\n\n")
-                            }
-                        }
-                    )
-                },
-            ),
-            get(
-                "/sse-empty",
-                (_: RequestParts) -> {
-                    let _ = fiberSpawn(() -> {
-                        atomicStore(emptyProdDone, 1);
-                        ()
-                    });
-                    let emittedFinal = cell false;
-                    sseStream(() ->
-                        if (@emittedFinal) {
-                            None
-                        } else if (atomicLoad(emptyProdDone) != 0) {
-                            emittedFinal <- true;
-                            Some("data: empty-yield-ok\n\n")
-                        } else {
-                            let c = atomicAdd(emptyPolls, 1) + 1;
-                            if (c >= 256) {
-                                emittedFinal <- true;
-                                Some("data: empty-starved\n\n")
-                            } else {
-                                Some("")
-                            }
-                        }
-                    )
-                },
-            ),
-            get(
-                "/sse-stuck",
-                (_: RequestParts) -> {
-                    let sentHead = cell false;
-                    sseStream(() ->
-                        if (!@sentHead) {
-                            sentHead <- true;
-                            let _ = atomicAdd(sseOpenCount, 1);
-                            Some("event: open\ndata: waiting\n\n")
-                        } else if (atomicLoad(sseRelease) != 0) {
-                            None
-                        } else {
-                            Some("")
-                        }
-                    )
-                },
-            ),
-        ],
-    ) {
-        Ok(r) -> r,
-        Err(e) -> panic("buildRouter W1 failed: " + e),
-    };
+  let r0 = match buildRouter(
+    (),
+    [
+      get("/fast", (_: RequestParts) -> responseText(200, "fast-ok")),
+      get(
+        "/sse-spin-11",
+        (_: RequestParts) -> {
+          let _ = fiberSpawn(() -> {
+            atomicStore(prodDoneV11, 1);
+            ()
+          });
+          let emittedFinal = cell false;
+          sseStream(() ->
+            if (@emittedFinal) {
+              None
+            } else if (atomicLoad(prodDoneV11) != 0) {
+              emittedFinal <- true;
+              Some("data: producer-ran-11\n\n")
+            } else {
+              let c = atomicAdd(prodFramesV11, 1) + 1;
+              if (c >= 512) {
+                emittedFinal <- true;
+                Some("data: starved-cap-512\n\n")
+              } else {
+                Some(": keepalive\n\n")
+              }
+            }
+          )
+        },
+      ),
+      get(
+        "/sse-spin-10",
+        (_: RequestParts) -> {
+          let _ = fiberSpawn(() -> {
+            atomicStore(prodDoneV10, 1);
+            ()
+          });
+          let emittedFinal = cell false;
+          sseStream(() ->
+            if (@emittedFinal) {
+              None
+            } else if (atomicLoad(prodDoneV10) != 0) {
+              emittedFinal <- true;
+              Some("data: producer-ran-10\n\n")
+            } else {
+              let c = atomicAdd(prodFramesV10, 1) + 1;
+              if (c >= 512) {
+                emittedFinal <- true;
+                Some("data: starved-cap-512\n\n")
+              } else {
+                Some(": keepalive\n\n")
+              }
+            }
+          )
+        },
+      ),
+      get(
+        "/sse-empty",
+        (_: RequestParts) -> {
+          let _ = fiberSpawn(() -> {
+            atomicStore(emptyProdDone, 1);
+            ()
+          });
+          let emittedFinal = cell false;
+          sseStream(() ->
+            if (@emittedFinal) {
+              None
+            } else if (atomicLoad(emptyProdDone) != 0) {
+              emittedFinal <- true;
+              Some("data: empty-yield-ok\n\n")
+            } else {
+              let c = atomicAdd(emptyPolls, 1) + 1;
+              if (c >= 256) {
+                emittedFinal <- true;
+                Some("data: empty-starved\n\n")
+              } else {
+                Some("")
+              }
+            }
+          )
+        },
+      ),
+      get(
+        "/sse-stuck",
+        (_: RequestParts) -> {
+          let sentHead = cell false;
+          sseStream(() ->
+            if (!@sentHead) {
+              sentHead <- true;
+              let _ = atomicAdd(sseOpenCount, 1);
+              Some("event: open\ndata: waiting\n\n")
+            } else if (atomicLoad(sseRelease) != 0) {
+              None
+            } else {
+              Some("")
+            }
+          )
+        },
+      ),
+    ],
+  ) {
+    Ok(r) -> r,
+    Err(e) -> panic("buildRouter W1 failed: " + e),
+  };
 
-    let cfg0 = serverConfig("127.0.0.1", 0);
-    let cfg = ServerConfig {
-        host: cfg0.host,
-        port: 0,
-        maxConns: 16,
-        ioWorkers: 1,
-        keepAliveTimeoutMs: 5000,
-        readTimeoutMs: 5000,
-        writeTimeoutMs: 5000,
-        maxHeaderBytes: cfg0.maxHeaderBytes,
-        maxHeaderCount: cfg0.maxHeaderCount,
-        maxBodyBytes: 4096,
-        maxRequestsPerConn: 10,
-        shutdownGraceMs: 40,
-    };
-    let srv = match startServer(cfg, r0) {
-        Ok(s) -> s,
-        Err(e) -> panic("startServer W1 failed: " + e),
-    };
-    let port = runningServerPort(srv);
+  let cfg0 = serverConfig("127.0.0.1", 0);
+  let cfg = ServerConfig {
+    host: cfg0.host,
+    port: 0,
+    maxConns: 16,
+    ioWorkers: 1,
+    keepAliveTimeoutMs: 5000,
+    readTimeoutMs: 5000,
+    writeTimeoutMs: 5000,
+    maxHeaderBytes: cfg0.maxHeaderBytes,
+    maxHeaderCount: cfg0.maxHeaderCount,
+    maxBodyBytes: 4096,
+    maxRequestsPerConn: 10,
+    shutdownGraceMs: 40,
+  };
+  let srv = match startServer(cfg, r0) {
+    Ok(s) -> s,
+    Err(e) -> panic("startServer W1 failed: " + e),
+  };
+  let port = runningServerPort(srv);
 
-    let rawRequest = (p: Int, req: String) -> immToStr(sendRawBytesOnce(p, stringToImmBytes(req)));
+  let rawRequest = (p: Int, req: String) -> immToStr(sendRawBytesOnce(p, stringToImmBytes(req)));
 
-    // 1. W1a (HTTP/1.1 chunked): continuous non-empty BodyStream yields to runnable producer Fiber well before cap 512
-    let resp11 = rawRequest(port, "GET /sse-spin-11 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    assertTrue("w1_v11_producer_ran", atomicLoad(prodDoneV11) == 1 && strContains(resp11, "data: producer-ran-11"));
-    assertTrue("w1_v11_no_starvation_cap", atomicLoad(prodFramesV11) < 64);
+  // 1. W1a (HTTP/1.1 chunked): continuous non-empty BodyStream yields to runnable producer Fiber well before cap 512
+  let resp11 = rawRequest(port, "GET /sse-spin-11 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  assertTrue("w1_v11_producer_ran", atomicLoad(prodDoneV11) == 1 && strContains(resp11, "data: producer-ran-11"));
+  assertTrue("w1_v11_no_starvation_cap", atomicLoad(prodFramesV11) < 64);
 
-    // 2. W1a (HTTP/1.0 close-delimited): shared BodyStream fairness on HTTP/1.0 path
-    let resp10 = rawRequest(port, "GET /sse-spin-10 HTTP/1.0\r\nHost: localhost\r\n\r\n");
-    assertTrue("w1_v10_producer_ran", atomicLoad(prodDoneV10) == 1 && strContains(resp10, "data: producer-ran-10"));
-    assertTrue("w1_v10_no_starvation_cap", atomicLoad(prodFramesV10) < 64);
+  // 2. W1a (HTTP/1.0 close-delimited): shared BodyStream fairness on HTTP/1.0 path
+  let resp10 = rawRequest(port, "GET /sse-spin-10 HTTP/1.0\r\nHost: localhost\r\n\r\n");
+  assertTrue("w1_v10_producer_ran", atomicLoad(prodDoneV10) == 1 && strContains(resp10, "data: producer-ran-10"));
+  assertTrue("w1_v10_no_starvation_cap", atomicLoad(prodFramesV10) < 64);
 
-    // 3. W1b: empty-chunk Some("") BodyStream yields immediately to runnable producer Fiber
-    let respEmpty = rawRequest(port, "GET /sse-empty HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    assertTrue("w1_empty_producer_ran", atomicLoad(emptyProdDone) == 1 && strContains(respEmpty, "data: empty-yield-ok"));
-    assertTrue("w1_empty_low_poll_count", atomicLoad(emptyPolls) < 32);
+  // 3. W1b: empty-chunk Some("") BodyStream yields immediately to runnable producer Fiber
+  let respEmpty = rawRequest(port, "GET /sse-empty HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  assertTrue("w1_empty_producer_ran", atomicLoad(emptyProdDone) == 1 && strContains(respEmpty, "data: empty-yield-ok"));
+  assertTrue("w1_empty_low_poll_count", atomicLoad(emptyPolls) < 32);
 
-    // 4. W1c: live SSE spinning Some("") allows sibling /fast request AND obeys bounded graceful shutdown cancellation
-    let sseSock = match tcpConnect("127.0.0.1", port) {
-        Ok(s) -> s,
-        Err(e) -> panic("sseSock connect failed: " + e),
-    };
-    let _ = tcpWrite(sseSock, "GET /sse-stuck HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    let waitOpen0 = monotonicMs();
-    while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500) {
-        sleepMs(5)
-    };
-    assertTrue("w1_sse_stuck_opened", atomicLoad(sseOpenCount) == 1);
+  // 4. W1c: live SSE spinning Some("") allows sibling /fast request AND obeys bounded graceful shutdown cancellation
+  let sseSock = match tcpConnect("127.0.0.1", port) {
+    Ok(s) -> s,
+    Err(e) -> panic("sseSock connect failed: " + e),
+  };
+  let _ = tcpWrite(sseSock, "GET /sse-stuck HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  let waitOpen0 = monotonicMs();
+  while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500) {
+    sleepMs(5)
+  };
+  assertTrue("w1_sse_stuck_opened", atomicLoad(sseOpenCount) == 1);
 
-    let fastWhileSse = rawRequest(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    assertTrue("w1_sibling_fast_progress_during_sse", strContains(fastWhileSse, "fast-ok"));
+  let fastWhileSse = rawRequest(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+  assertTrue("w1_sibling_fast_progress_during_sse", strContains(fastWhileSse, "fast-ok"));
 
-    let tShut0 = monotonicMs();
-    let shutRes = stopServerGraceful(srv);
-    let shutDt = monotonicMs() - tShut0;
-    assertTrue(
-        "w1_sse_cancel_timedout",
-        match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
-    );
-    assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250);
-    let reapWait0 = monotonicMs();
-    let reaped = cell false;
-    while (!@reaped && monotonicMs() - reapWait0 < 1500) {
-        match chanTryRecv(srv.reapDoneChan) {
-            Some(_) -> reaped <- true,
-            None -> sleepMs(5),
-        }
-    };
-    assertTrue("w1_sse_cancel_reaped_cleanly", @reaped);
-    tcpClose(sseSock)
+  let tShut0 = monotonicMs();
+  let shutRes = stopServerGraceful(srv);
+  let shutDt = monotonicMs() - tShut0;
+  assertTrue(
+    "w1_sse_cancel_timedout",
+    match shutRes { ShutdownTimedOut { remainingConns } -> remainingConns >= 1, ShutdownClean -> false },
+  );
+  assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250);
+  let reapWait0 = monotonicMs();
+  let reaped = cell false;
+  while (!@reaped && monotonicMs() - reapWait0 < 1500) {
+    match chanTryRecv(srv.reapDoneChan) {
+      Some(_) -> reaped <- true,
+      None -> sleepMs(5),
+    }
+  };
+  assertTrue("w1_sse_cancel_reaped_cleanly", @reaped);
+  tcpClose(sseSock)
 }
 
 pub def main(): Void = {
-    testStaticSha256Vectors();
-    testStaticGzSidecar();
-    testFullServer();
-    testMaxReqAndBoundedShutdown();
-    testElasticConnsNoSseStarvation();
-    testFiberHighConcurrencyAndCancellation();
-    testFiberBodyStreamFairnessAndSseCancel();
-    printLn("PASS [test_server]")
+  testStaticSha256Vectors();
+  testStaticGzSidecar();
+  testFullServer();
+  testMaxReqAndBoundedShutdown();
+  testElasticConnsNoSseStarvation();
+  testFiberHighConcurrencyAndCancellation();
+  testFiberBodyStreamFairnessAndSseCancel();
+  printLn("PASS [test_server]")
 }
