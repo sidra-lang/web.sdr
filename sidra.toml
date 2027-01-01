@@ -11,10 +11,10 @@ tests = [
 ]
 
 [deps]
-parsec = { git = "github.com/sidra-lang/parsec.sdr", version = "0.4.3" }
-json = { git = "github.com/sidra-lang/json.sdr", version = "0.2.2" }
-cloudflare = { git = "github.com/sidra-lang/cloudflare.sdr", version = "0.2.1" }
-compress = { git = "github.com/sidra-lang/compress.sdr", version = "0.2.1" }
-uuid = { git = "github.com/sidra-lang/uuid.sdr", rev = "68d8cccce709dbdab87692fcf4a6e39f2bf91a72" }
-crypto = { git = "github.com/sidra-lang/crypto.sdr", version = "0.2.0" }
-net = { git = "github.com/sidra-lang/net.sdr", rev = "bedb2f0776bf9893ef45fe91bdcfb30496c296fe" }
+parsec = { git = "github.com/sidra-lang/parsec.sdr", version = "0.4.4" }
+json = { git = "github.com/sidra-lang/json.sdr", version = "0.3.1" }
+cloudflare = { git = "github.com/sidra-lang/cloudflare.sdr", version = "0.2.2" }
+compress = { git = "github.com/sidra-lang/compress.sdr", version = "0.3.1" }
+uuid = { git = "github.com/sidra-lang/uuid.sdr", version = "0.2.1" }
+crypto = { git = "github.com/sidra-lang/crypto.sdr", version = "0.3.1" }
+net = { git = "github.com/sidra-lang/net.sdr", version = "0.2.2" }
