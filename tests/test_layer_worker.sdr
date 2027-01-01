@@ -217,10 +217,11 @@ def testGzipAndBearerAuth(): Void = {
   let gzAssetBytes = match compress.gzipCompressLevel(CompMkBytes(rawAssetBytes, immArrayLen(rawAssetBytes)), 6) {
     Ok(CompMkBytes(arr, n)) -> {
       let out = arrayNew(n, 0);
-      let k = cell 0;
-      while (@k < n) {
-        arraySet(out, @k, immArrayGet(arr, @k) & 255);
-        k <- @k + 1
+      for (k = 0) {
+        if (k < n) {
+          arraySet(out, k, immArrayGet(arr, k) & 255);
+          continue(k + 1)
+        } else ()
       };
       arrayFreeze(out)
     },

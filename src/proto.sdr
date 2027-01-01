@@ -68,19 +68,19 @@ pub verified def asciiLower(s: String): String
 = {
   let n = strLen(s);
   let out = bytesNew();
-  let i = cell 0;
-  while (@i < n)
-    invariant 0 <= @i && @i <= n
-    decreases n - @i
+  for (i = 0)
+    invariant 0 <= i && i <= n
+    decreases n - i
   {
-    let idx = @i;
-    let b = strByteAt(s, idx);
-    if (b >= 65 && b <= 90) {
-      bytesPushByte(out, b + 32)
-    } else {
-      bytesPushByte(out, b)
-    };
-    i <- idx + 1
+    if (i < n) {
+      let b = strByteAt(s, i);
+      if (b >= 65 && b <= 90) {
+        bytesPushByte(out, b + 32)
+      } else {
+        bytesPushByte(out, b)
+      };
+      continue(i + 1)
+    } else ()
   };
   let res = bytesToString(out);
   if (strLen(res) == n) res else s
@@ -91,22 +91,19 @@ pub verified def trimOws(s: String): String
   ensures res -> strLen(res) <= strLen(s)
 = {
   let n = strLen(s);
-  let lo = cell 0;
-  while (@lo < n && (strByteAt(s, @lo) == 32 || strByteAt(s, @lo) == 9))
-    invariant 0 <= @lo && @lo <= n
-    decreases n - @lo
+  let loVal = for (lo = 0)
+    invariant 0 <= lo && lo <= n
+    decreases n - lo
   {
-    lo <- @lo + 1
+    if (lo < n && (strByteAt(s, lo) == 32 || strByteAt(s, lo) == 9)) continue(lo + 1) else lo
   };
-  let loVal = @lo;
-  let hi = cell n;
-  while (@hi > loVal && (strByteAt(s, @hi - 1) == 32 || strByteAt(s, @hi - 1) == 9))
-    invariant loVal <= @hi && @hi <= n
-    decreases @hi - loVal
+  let hiVal = for (hi = n)
+    invariant loVal <= hi && hi <= n
+    decreases hi - loVal
   {
-    hi <- @hi - 1
+    if (hi > loVal && (strByteAt(s, hi - 1) == 32 || strByteAt(s, hi - 1) == 9)) continue(hi - 1) else hi
   };
-  strSlice(s, loVal, @hi)
+  strSlice(s, loVal, hiVal)
 }
 
 /// RFC 9110 §5.6.2 token character (`tchar`) predicate.
@@ -126,21 +123,16 @@ pub verified def isValidToken(s: String): Bool
   if (n == 0) {
     false
   } else {
-    let i = cell 0;
-    let ok = cell true;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n
-      decreases n - @i
+    for (i = 0)
+      invariant 0 <= i && i <= n
+      decreases n - i
     {
-      let idx = @i;
-      if (!isTchar(strByteAt(s, idx))) {
-        ok <- false;
-        i <- n
+      if (i < n) {
+        if (!isTchar(strByteAt(s, i))) false else continue(i + 1)
       } else {
-        i <- idx + 1
+        true
       }
-    };
-    @ok
+    }
   }
 }
 
@@ -148,22 +140,21 @@ pub verified def isValidToken(s: String): Bool
 /// control bytes (rejects CRLF response splitting / header injection).
 pub verified def isValidHeaderValue(s: String): Bool = {
   let n = strLen(s);
-  let i = cell 0;
-  let ok = cell true;
-  while (@i < n)
-    invariant 0 <= @i && @i <= n
-    decreases n - @i
+  for (i = 0)
+    invariant 0 <= i && i <= n
+    decreases n - i
   {
-    let idx = @i;
-    let b = strByteAt(s, idx);
-    if (b == 0 || b == 10 || b == 13 || (b < 32 && b != 9) || b == 127) {
-      ok <- false;
-      i <- n
+    if (i < n) {
+      let b = strByteAt(s, i);
+      if (b == 0 || b == 10 || b == 13 || (b < 32 && b != 9) || b == 127) {
+        false
+      } else {
+        continue(i + 1)
+      }
     } else {
-      i <- idx + 1
+      true
     }
-  };
-  @ok
+  }
 }
 
 /// Validate a decimal TCP port string (`0..65535`, non-empty digits).
@@ -172,30 +163,22 @@ pub verified def isValidPortStr(s: String): Bool = {
   if (n == 0 || n > 5) {
     false
   } else {
-    let acc = cell 0;
-    let i = cell 0;
-    let ok = cell true;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n
-      decreases n - @i
+    for (i = 0, acc = 0)
+      invariant 0 <= i && i <= n
+      decreases n - i
     {
-      let idx = @i;
-      let b = strByteAt(s, idx);
-      if (b < 48 || b > 57) {
-        ok <- false;
-        i <- n
-      } else {
-        let next = @acc * 10 + (b - 48);
-        if (next > 65535) {
-          ok <- false;
-          i <- n
+      if (i < n) {
+        let b = strByteAt(s, i);
+        if (b < 48 || b > 57) {
+          false
         } else {
-          acc <- next;
-          i <- idx + 1
+          let next = acc * 10 + (b - 48);
+          if (next > 65535) false else continue(i + 1, next)
         }
+      } else {
+        true
       }
-    };
-    @ok
+    }
   }
 }
 
@@ -227,21 +210,17 @@ pub verified def isValidHostValue(host: String): Bool = {
     if (closeB <= 1) {
       false
     } else {
-      let i = cell 1;
-      let ok = cell true;
-      while (@i < closeB)
-        invariant 1 <= @i && @i <= closeB
-        decreases closeB - @i
+      let ok = for (i = 1)
+        invariant 1 <= i && i <= closeB
+        decreases closeB - i
       {
-        let idx = @i;
-        if (!isIpv6HostByte(strByteAt(host, idx))) {
-          ok <- false;
-          i <- closeB
+        if (i < closeB) {
+          if (!isIpv6HostByte(strByteAt(host, i))) false else continue(i + 1)
         } else {
-          i <- idx + 1
+          true
         }
       };
-      if (!@ok) {
+      if (!ok) {
         false
       } else if (closeB == n - 1) {
         true
@@ -257,21 +236,17 @@ pub verified def isValidHostValue(host: String): Bool = {
     if (hostEnd == 0) {
       false
     } else {
-      let i = cell 0;
-      let ok = cell true;
-      while (@i < hostEnd)
-        invariant 0 <= @i && @i <= hostEnd
-        decreases hostEnd - @i
+      let ok = for (i = 0)
+        invariant 0 <= i && i <= hostEnd
+        decreases hostEnd - i
       {
-        let idx = @i;
-        if (!isHostRegByte(strByteAt(host, idx))) {
-          ok <- false;
-          i <- hostEnd
+        if (i < hostEnd) {
+          if (!isHostRegByte(strByteAt(host, i))) false else continue(i + 1)
         } else {
-          i <- idx + 1
+          true
         }
       };
-      if (!@ok) {
+      if (!ok) {
         false
       } else if (colon < 0) {
         true
@@ -293,26 +268,21 @@ pub verified def isValidUriScheme(scheme: String): Bool = {
     if (!firstAlpha) {
       false
     } else {
-      let i = cell 1;
-      let ok = cell true;
-      while (@i < n)
-        invariant 1 <= @i && @i <= n
-        decreases n - @i
+      for (i = 1)
+        invariant 1 <= i && i <= n
+        decreases n - i
       {
-        let idx = @i;
-        let b = strByteAt(scheme, idx);
-        let valid = (b >= 65 && b <= 90)
-          || (b >= 97 && b <= 122)
-          || (b >= 48 && b <= 57)
-          || b == 43 || b == 45 || b == 46;
-        if (!valid) {
-          ok <- false;
-          i <- n
+        if (i < n) {
+          let b = strByteAt(scheme, i);
+          let valid = (b >= 65 && b <= 90)
+            || (b >= 97 && b <= 122)
+            || (b >= 48 && b <= 57)
+            || b == 43 || b == 45 || b == 46;
+          if (!valid) false else continue(i + 1)
         } else {
-          i <- idx + 1
+          true
         }
-      };
-      @ok
+      }
     }
   }
 }
@@ -328,31 +298,28 @@ pub verified def findHeaderEnd(raw: String): Int
   if (n < 4) {
     -1
   } else {
-    let i = cell 0;
-    let found = cell -1;
-    while (@i <= n - 4 && @found == -1)
-      invariant 0 <= @i && @i <= n
-      invariant @found == -1 || (@found >= 4 && @found <= n)
-      decreases n - @i
+    for (i = 0, found = -1)
+      invariant 0 <= i && i <= n
+      invariant found == -1 || (found >= 4 && found <= n)
+      decreases n - i
     {
-      let start = @i;
-      let cr = findByteIn(raw, n, start, 13);
-      if (cr < 0 || cr > n - 4) {
-        found <- -1;
-        i <- n
-      } else if (
-        strByteAt(raw, cr + 1) == 10
-        && strByteAt(raw, cr + 2) == 13
-        && strByteAt(raw, cr + 3) == 10
-      ) {
-        found <- cr + 4;
-        i <- n
+      if (i <= n - 4 && found == -1) {
+        let cr = findByteIn(raw, n, i, 13);
+        if (cr < 0 || cr > n - 4) {
+          -1
+        } else if (
+          strByteAt(raw, cr + 1) == 10
+          && strByteAt(raw, cr + 2) == 13
+          && strByteAt(raw, cr + 3) == 10
+        ) {
+          cr + 4
+        } else {
+          continue(cr + 1, -1)
+        }
       } else {
-        found <- -1;
-        i <- cr + 1
+        found
       }
-    };
-    @found
+    }
   }
 }
 
@@ -366,27 +333,24 @@ pub verified def findCrlf(raw: String, start: Int): Int
   if (n < 2 || start > n - 2) {
     -1
   } else {
-    let i = cell start;
-    let found = cell -1;
-    while (@i <= n - 2 && @found == -1)
-      invariant start <= @i && @i <= n
-      invariant @found == -1 || (@found >= start && @found < n - 1)
-      decreases n - @i
+    for (i = start, found = -1)
+      invariant start <= i && i <= n
+      invariant found == -1 || (found >= start && found < n - 1)
+      decreases n - i
     {
-      let cur = @i;
-      let cr = findByteIn(raw, n, cur, 13);
-      if (cr < 0 || cr > n - 2) {
-        found <- -1;
-        i <- n
-      } else if (strByteAt(raw, cr + 1) == 10) {
-        found <- cr;
-        i <- n
+      if (i <= n - 2 && found == -1) {
+        let cr = findByteIn(raw, n, i, 13);
+        if (cr < 0 || cr > n - 2) {
+          -1
+        } else if (strByteAt(raw, cr + 1) == 10) {
+          cr
+        } else {
+          continue(cr + 1, -1)
+        }
       } else {
-        found <- -1;
-        i <- cr + 1
+        found
       }
-    };
-    @found
+    }
   }
 }
 
@@ -431,22 +395,18 @@ pub verified def parseRequestLine(line: String): Result ParsedRequestLine ProtoE
             }
           } else {
             let tn = strLen(target);
-            let ti = cell 0;
-            let targetOk = cell true;
-            while (@ti < tn)
-              invariant 0 <= @ti && @ti <= tn
-              decreases tn - @ti
+            let targetOk = for (ti = 0)
+              invariant 0 <= ti && ti <= tn
+              decreases tn - ti
             {
-              let idx = @ti;
-              let b = strByteAt(target, idx);
-              if (b <= 32 || b == 127) {
-                targetOk <- false;
-                ti <- tn
+              if (ti < tn) {
+                let b = strByteAt(target, ti);
+                if (b <= 32 || b == 127) false else continue(ti + 1)
               } else {
-                ti <- idx + 1
+                true
               }
             };
-            if (!@targetOk || tn == 0) {
+            if (!targetOk || tn == 0) {
               Err(ProtoError { status: 400, message: "invalid byte in request-target" })
             } else if (strByteAt(target, 0) == 47) {
               // Origin-form: `/path[?query]`
@@ -587,42 +547,35 @@ pub verified def validateRequestHost(
   targetAuthority: Option String,
   headers: List RawHeader,
 ): Result (Option String) ProtoError = {
-  let cur = cell headers;
-  let hostCount = cell 0;
-  let hostVal = cell "";
-  let badSyntax = cell false;
   let total = len(headers);
-  let i = cell 0;
-  while (@i < total)
-    invariant 0 <= @i && @i <= total
-    decreases total - @i
+  let (cnt, hVal, isBad) = for (i = 0, cur = headers, hostCount = 0, hostVal = "", badSyntax = false)
+    invariant 0 <= i && i <= total
+    decreases total - i
   {
-    let idx = @i;
-    match @cur {
-      Nil -> (),
-      Cons(h, rest) -> {
-        cur <- rest;
-        if (h.name == "host") {
-          hostCount <- @hostCount + 1;
-          hostVal <- h.value;
-          let allowEmptyAbs = strLen(h.value) == 0 && match (targetForm, targetAuthority) {
-            (AbsoluteForm, Some(_)) -> true,
-            _ -> false,
-          };
-          if (!allowEmptyAbs && !isValidHostValue(h.value)) {
-            badSyntax <- true
-          } else ()
-        } else ()
-      },
-    };
-    i <- idx + 1
+    if (i < total) {
+      match cur {
+        Nil -> continue(i + 1, Nil, hostCount, hostVal, badSyntax),
+        Cons(h, rest) ->
+          if (h.name == "host") {
+            let allowEmptyAbs = strLen(h.value) == 0 && match (targetForm, targetAuthority) {
+              (AbsoluteForm, Some(_)) -> true,
+              _ -> false,
+            };
+            let nextBad = badSyntax || (!allowEmptyAbs && !isValidHostValue(h.value));
+            continue(i + 1, rest, hostCount + 1, h.value, nextBad)
+          } else {
+            continue(i + 1, rest, hostCount, hostVal, badSyntax)
+          },
+      }
+    } else {
+      (hostCount, hostVal, badSyntax)
+    }
   };
-  let cnt = @hostCount;
   if (cnt > 1) {
     Err(ProtoError { status: 400, message: "duplicate Host header" })
   } else if (versionMinor == 1 && cnt == 0) {
     Err(ProtoError { status: 400, message: "missing required Host header" })
-  } else if (@badSyntax) {
+  } else if (isBad) {
     Err(ProtoError { status: 400, message: "invalid Host header syntax" })
   } else {
     // RFC 9112 §3.2.2: when request-target is in absolute-form, the target URI's authority
@@ -630,38 +583,33 @@ pub verified def validateRequestHost(
     match (targetForm, targetAuthority) {
       (AbsoluteForm, Some(auth)) -> Ok(Some(auth)),
       _ ->
-        if (cnt == 1 && strLen(@hostVal) > 0) Ok(Some(@hostVal))
+        if (cnt == 1 && strLen(hVal) > 0) Ok(Some(hVal))
         else Ok(targetAuthority),
     }
   }
 }
 
 verified def applyEffectiveHost(headers: List RawHeader, effectiveHost: String): List RawHeader = {
-  let cur = cell headers;
-  let out: Cell (List RawHeader) = cell Nil;
-  let replaced = cell false;
   let total = len(headers);
-  let i = cell 0;
-  while (@i < total)
-    invariant 0 <= @i && @i <= total
-    decreases total - @i
+  let (outList, replaced) = for (i = 0, cur = headers, out: List RawHeader = Nil, rep = false)
+    invariant 0 <= i && i <= total
+    decreases total - i
   {
-    let idx = @i;
-    match @cur {
-      Nil -> (),
-      Cons(h, rest) -> {
-        cur <- rest;
-        if (h.name == "host") {
-          out <- Cons(RawHeader { name: "host", value: effectiveHost }, @out);
-          replaced <- true
-        } else {
-          out <- Cons(h, @out)
-        }
-      },
-    };
-    i <- idx + 1
+    if (i < total) {
+      match cur {
+        Nil -> continue(i + 1, Nil, out, rep),
+        Cons(h, rest) ->
+          if (h.name == "host") {
+            continue(i + 1, rest, Cons(RawHeader { name: "host", value: effectiveHost }, out), true)
+          } else {
+            continue(i + 1, rest, Cons(h, out), rep)
+          },
+      }
+    } else {
+      (out, rep)
+    }
   };
-  let finalRev = if (@replaced) @out else Cons(RawHeader { name: "host", value: effectiveHost }, @out);
+  let finalRev = if (replaced) outList else Cons(RawHeader { name: "host", value: effectiveHost }, outList);
   listRev(finalRev)
 }
 
@@ -679,34 +627,28 @@ pub verified def parseContentLengthStrict(raw: String): Result Int64 ProtoError
   if (n == 0 || n > 1024) {
     Err(ProtoError { status: 400, message: "invalid Content-Length" })
   } else {
-    let acc = cell 0;
-    let i = cell 0;
-    let ok = cell true;
     let maxDiv10 = 922337203685477580;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n
-      invariant @acc >= 0
-      decreases n - @i
+    for (i = 0, acc: Int64 = 0)
+      invariant 0 <= i && i <= n
+      invariant acc >= 0
+      decreases n - i
     {
-      let idx = @i;
-      let b = strByteAt(raw, idx);
-      if (b < 48 || b > 57) {
-        ok <- false;
-        i <- n
-      } else {
-        let d = b - 48;
-        let cur = @acc;
-        if (cur > maxDiv10 || (cur == maxDiv10 && d > 7)) {
-          ok <- false;
-          i <- n
+      if (i < n) {
+        let b = strByteAt(raw, i);
+        if (b < 48 || b > 57) {
+          Err(ProtoError { status: 400, message: "invalid or overflowing Content-Length" })
         } else {
-          acc <- cur * 10 + d;
-          i <- idx + 1
+          let d = b - 48;
+          if (acc > maxDiv10 || (acc == maxDiv10 && d > 7)) {
+            Err(ProtoError { status: 400, message: "invalid or overflowing Content-Length" })
+          } else {
+            continue(i + 1, acc * 10 + d)
+          }
         }
+      } else {
+        Ok(acc)
       }
-    };
-    if (@ok) Ok(@acc)
-    else Err(ProtoError { status: 400, message: "invalid or overflowing Content-Length" })
+    }
   }
 }
 
@@ -717,59 +659,44 @@ pub verified def parseContentLengthHeaderValue(raw: String): Result Int64 ProtoE
   if (n == 0) {
     Err(ProtoError { status: 400, message: "empty Content-Length" })
   } else {
-    let hasSeen = cell false;
-    let seenVal = cell 0;
-    let err: Cell (Option ProtoError) = cell None;
-    let i = cell 0;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n
-      decreases n - @i
+    for (i = 0, hasSeen = false, seenVal: Int64 = 0)
+      invariant 0 <= i && i <= n
+      decreases n - i
     {
-      let start = @i;
-      let comma = findByteIn(raw, n, start, 44);
-      let endIdx = if (comma < 0) n else comma;
-      let part = trimOws(strSlice(raw, start, endIdx));
-      let failed = match parseContentLengthStrict(part) {
-        Err(e) -> {
-          err <- Some(e);
-          true
-        },
-        Ok(v) -> {
-          if (!@hasSeen) {
-            hasSeen <- true;
-            seenVal <- v;
-            if (comma == n - 1) {
-              err <- Some(ProtoError { status: 400, message: "trailing comma in Content-Length" });
-              true
+      if (i < n) {
+        let comma = findByteIn(raw, n, i, 44);
+        let endIdx = if (comma < 0) n else comma;
+        let part = trimOws(strSlice(raw, i, endIdx));
+        match parseContentLengthStrict(part) {
+          Err(e) -> Err(e),
+          Ok(v) ->
+            if (!hasSeen) {
+              if (comma == n - 1) {
+                Err(ProtoError { status: 400, message: "trailing comma in Content-Length" })
+              } else if (comma < 0) {
+                if (v >= 0) Ok(v)
+                else Err(ProtoError { status: 400, message: "missing Content-Length" })
+              } else {
+                continue(comma + 1, true, v)
+              }
+            } else if (seenVal != v) {
+              Err(ProtoError {
+                status: 400,
+                message: "conflicting Content-Length values",
+              })
+            } else if (comma == n - 1) {
+              Err(ProtoError { status: 400, message: "trailing comma in Content-Length" })
+            } else if (comma < 0) {
+              if (seenVal >= 0) Ok(seenVal)
+              else Err(ProtoError { status: 400, message: "missing Content-Length" })
             } else {
-              false
-            }
-          } else if (@seenVal != v) {
-            err <- Some(ProtoError {
-              status: 400,
-              message: "conflicting Content-Length values",
-            });
-            true
-          } else if (comma == n - 1) {
-            err <- Some(ProtoError { status: 400, message: "trailing comma in Content-Length" });
-            true
-          } else {
-            false
-          }
-        },
-      };
-      if (failed || comma < 0 || comma == n - 1) {
-        i <- n
+              continue(comma + 1, true, seenVal)
+            },
+        }
       } else {
-        i <- comma + 1
+        if (hasSeen && seenVal >= 0) Ok(seenVal)
+        else Err(ProtoError { status: 400, message: "missing Content-Length" })
       }
-    };
-    let finalVal = @seenVal;
-    match @err {
-      Some(e) -> Err(e),
-      None ->
-        if (@hasSeen && finalVal >= 0) Ok(finalVal)
-        else Err(ProtoError { status: 400, message: "missing Content-Length" }),
     }
   }
 }
@@ -782,44 +709,32 @@ pub verified def validateTransferEncodingChunked(val: String): Result Bool Proto
   if (n == 0) {
     Err(ProtoError { status: 400, message: "empty Transfer-Encoding" })
   } else {
-    let chunkedCount = cell 0;
-    let lastWasChunked = cell false;
-    let err: Cell (Option ProtoError) = cell None;
-    let i = cell 0;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n
-      decreases n - @i
+    for (i = 0, chunkedCount = 0, lastWasChunked = false)
+      invariant 0 <= i && i <= n
+      decreases n - i
     {
-      let start = @i;
-      let comma = findByteIn(lower, n, start, 44);
-      let endIdx = if (comma < 0) n else comma;
-      let coding = trimOws(strSlice(lower, start, endIdx));
-      match @err {
-        Some(_) -> (),
-        None ->
-          if (strLen(coding) == 0) {
-            err <- Some(ProtoError { status: 400, message: "empty transfer coding" })
-          } else if (coding == "chunked") {
-            chunkedCount <- @chunkedCount + 1;
-            lastWasChunked <- true;
-            if (comma == n - 1) {
-              err <- Some(ProtoError { status: 400, message: "trailing comma in Transfer-Encoding" })
-            } else ()
+      if (i < n) {
+        let comma = findByteIn(lower, n, i, 44);
+        let endIdx = if (comma < 0) n else comma;
+        let coding = trimOws(strSlice(lower, i, endIdx));
+        if (strLen(coding) == 0) {
+          Err(ProtoError { status: 400, message: "empty transfer coding" })
+        } else if (coding == "chunked") {
+          if (comma == n - 1) {
+            Err(ProtoError { status: 400, message: "trailing comma in Transfer-Encoding" })
+          } else if (comma < 0) {
+            if (chunkedCount + 1 == 1) Ok(true)
+            else Err(ProtoError { status: 400, message: "invalid Transfer-Encoding header" })
           } else {
-            err <- Some(ProtoError { status: 501, message: "unsupported Transfer-Encoding: " + coding })
-          },
-      };
-      if (comma < 0 || comma == n - 1) {
-        i <- n
+            continue(comma + 1, chunkedCount + 1, true)
+          }
+        } else {
+          Err(ProtoError { status: 501, message: "unsupported Transfer-Encoding: " + coding })
+        }
       } else {
-        i <- comma + 1
+        if (chunkedCount == 1 && lastWasChunked) Ok(true)
+        else Err(ProtoError { status: 400, message: "invalid Transfer-Encoding header" })
       }
-    };
-    match @err {
-      Some(e) -> Err(e),
-      None ->
-        if (@chunkedCount == 1 && @lastWasChunked) Ok(true)
-        else Err(ProtoError { status: 400, message: "invalid Transfer-Encoding header" }),
     }
   }
 }
@@ -893,75 +808,65 @@ pub verified def resolveBodyFramingForVersion(
     Err(_) -> true,
   }
 = {
-  let cur = cell headers;
-  let hasTe = cell false;
-  let hasCl = cell false;
-  let clVal = cell 0;
-  let hasErr = cell false;
-  let errStatus = cell 400;
-  let errMsg = cell "";
   let total = len(headers);
-  let i = cell 0;
-  while (@i < total)
-    invariant 0 <= @i && @i <= total
-    decreases total - @i
+  let (hasErr, errStatus, errMsg, hasTe, hasCl, clVal) = for (
+    i = 0,
+    cur = headers,
+    hErr = false,
+    eStatus = 400,
+    eMsg = "",
+    hTe = false,
+    hCl = false,
+    cVal: Int64 = 0,
+  )
+    invariant 0 <= i && i <= total
+    decreases total - i
   {
-    let idx = @i;
-    if (!@hasErr) {
-      match @cur {
-        Nil -> (),
-        Cons(h, rest) -> {
-          cur <- rest;
-          if (h.name == "transfer-encoding") {
-            if (versionMinor == 0) {
-              hasErr <- true;
-              errStatus <- 400;
-              errMsg <- "Transfer-Encoding is not allowed in HTTP/1.0"
-            } else if (@hasTe) {
-              hasErr <- true;
-              errStatus <- 400;
-              errMsg <- "duplicate Transfer-Encoding header"
-            } else {
-              match validateTransferEncodingChunked(h.value) {
-                Err(e) -> {
-                  hasErr <- true;
-                  errStatus <- e.status;
-                  errMsg <- e.message
-                },
-                Ok(_) -> hasTe <- true,
+    if (i < total) {
+      if (hErr) {
+        continue(i + 1, cur, hErr, eStatus, eMsg, hTe, hCl, cVal)
+      } else {
+        match cur {
+          Nil -> continue(i + 1, Nil, hErr, eStatus, eMsg, hTe, hCl, cVal),
+          Cons(h, rest) ->
+            if (h.name == "transfer-encoding") {
+              if (versionMinor == 0) {
+                continue(i + 1, rest, true, 400, "Transfer-Encoding is not allowed in HTTP/1.0", hTe, hCl, cVal)
+              } else if (hTe) {
+                continue(i + 1, rest, true, 400, "duplicate Transfer-Encoding header", hTe, hCl, cVal)
+              } else {
+                match validateTransferEncodingChunked(h.value) {
+                  Err(e) -> continue(i + 1, rest, true, e.status, e.message, hTe, hCl, cVal),
+                  Ok(_) -> continue(i + 1, rest, false, eStatus, eMsg, true, hCl, cVal),
+                }
               }
-            }
-          } else if (h.name == "content-length") {
-            match parseContentLengthHeaderValue(h.value) {
-              Err(e) -> {
-                hasErr <- true;
-                errStatus <- e.status;
-                errMsg <- e.message
-              },
-              Ok(v) ->
-                if (v < 0) {
-                  hasErr <- true;
-                  errStatus <- 400;
-                  errMsg <- "negative Content-Length"
-                } else if (!@hasCl) {
-                  hasCl <- true;
-                  clVal <- v
-                } else if (@clVal != v) {
-                  hasErr <- true;
-                  errStatus <- 400;
-                  errMsg <- "duplicate conflicting Content-Length headers"
-                } else (),
-            }
-          } else ()
-        },
+            } else if (h.name == "content-length") {
+              match parseContentLengthHeaderValue(h.value) {
+                Err(e) -> continue(i + 1, rest, true, e.status, e.message, hTe, hCl, cVal),
+                Ok(v) ->
+                  if (v < 0) {
+                    continue(i + 1, rest, true, 400, "negative Content-Length", hTe, hCl, cVal)
+                  } else if (!hCl) {
+                    continue(i + 1, rest, false, eStatus, eMsg, hTe, true, v)
+                  } else if (cVal != v) {
+                    continue(i + 1, rest, true, 400, "duplicate conflicting Content-Length headers", hTe, hCl, cVal)
+                  } else {
+                    continue(i + 1, rest, false, eStatus, eMsg, hTe, hCl, cVal)
+                  },
+              }
+            } else {
+              continue(i + 1, rest, false, eStatus, eMsg, hTe, hCl, cVal)
+            },
+        }
       }
-    } else ();
-    i <- idx + 1
+    } else {
+      (hErr, eStatus, eMsg, hTe, hCl, cVal)
+    }
   };
-  if (@hasErr) {
-    Err(ProtoError { status: @errStatus, message: @errMsg })
+  if (hasErr) {
+    Err(ProtoError { status: errStatus, message: errMsg })
   } else {
-    finalizeBodyFraming(versionMinor, @hasTe, @hasCl, @clVal, maxBodyBytes)
+    finalizeBodyFraming(versionMinor, hasTe, hasCl, clVal, maxBodyBytes)
   }
 }
 
@@ -996,68 +901,61 @@ pub verified def isValidChunkExt(ext: String): Bool = {
     // 6 = inside quoted-string chunk-ext-val
     // 7 = after '\' escape inside quoted-string
     // 8 = after quoted-string closing '"' (skip BWS; accept ';')
-    let st = cell 0;
-    let ok = cell true;
-    let i = cell 0;
-    while (@i < n)
-      invariant 0 <= @i && @i <= n
-      decreases n - @i
+    for (i = 0, st = 0)
+      invariant 0 <= i && i <= n
+      decreases n - i
     {
-      let idx = @i;
-      let b = strByteAt(ext, idx);
-      let curSt = @st;
-      let isWs = b == 32 || b == 9;
-      if (curSt == 0) {
-        if (isWs) { () }
-        else if (b == 59) { st <- 1 }
-        else { ok <- false }
-      } else if (curSt == 1) {
-        if (isWs) { () }
-        else if (isTchar(b)) { st <- 2 }
-        else { ok <- false }
-      } else if (curSt == 2) {
-        if (isTchar(b)) { () }
-        else if (isWs) { st <- 3 }
-        else if (b == 61) { st <- 4 }
-        else if (b == 59) { st <- 1 }
-        else { ok <- false }
-      } else if (curSt == 3) {
-        if (isWs) { () }
-        else if (b == 61) { st <- 4 }
-        else if (b == 59) { st <- 1 }
-        else { ok <- false }
-      } else if (curSt == 4) {
-        if (isWs) { () }
-        else if (b == 34) { st <- 6 }
-        else if (isTchar(b)) { st <- 5 }
-        else { ok <- false }
-      } else if (curSt == 5) {
-        if (isTchar(b)) { () }
-        else if (isWs) { st <- 8 }
-        else if (b == 59) { st <- 1 }
-        else { ok <- false }
-      } else if (curSt == 6) {
-        if (b == 34) { st <- 8 }
-        else if (b == 92) { st <- 7 }
-        else if (b == 9 || (b >= 32 && b != 127)) { () }
-        else { ok <- false }
-      } else if (curSt == 7) {
-        if (b == 9 || (b >= 32 && b != 127)) { st <- 6 }
-        else { ok <- false }
+      if (i < n) {
+        let b = strByteAt(ext, i);
+        let isWs = b == 32 || b == 9;
+        let nextSt = if (st == 0) {
+          if (isWs) 0
+          else if (b == 59) 1
+          else -1
+        } else if (st == 1) {
+          if (isWs) 1
+          else if (isTchar(b)) 2
+          else -1
+        } else if (st == 2) {
+          if (isTchar(b)) 2
+          else if (isWs) 3
+          else if (b == 61) 4
+          else if (b == 59) 1
+          else -1
+        } else if (st == 3) {
+          if (isWs) 3
+          else if (b == 61) 4
+          else if (b == 59) 1
+          else -1
+        } else if (st == 4) {
+          if (isWs) 4
+          else if (b == 34) 6
+          else if (isTchar(b)) 5
+          else -1
+        } else if (st == 5) {
+          if (isTchar(b)) 5
+          else if (isWs) 8
+          else if (b == 59) 1
+          else -1
+        } else if (st == 6) {
+          if (b == 34) 8
+          else if (b == 92) 7
+          else if (b == 9 || (b >= 32 && b != 127)) 6
+          else -1
+        } else if (st == 7) {
+          if (b == 9 || (b >= 32 && b != 127)) 6
+          else -1
+        } else {
+          // st == 8
+          if (isWs) 8
+          else if (b == 59) 1
+          else -1
+        };
+        if (nextSt < 0) false else continue(i + 1, nextSt)
       } else {
-        // curSt == 8
-        if (isWs) { () }
-        else if (b == 59) { st <- 1 }
-        else { ok <- false }
-      };
-      if (!@ok) {
-        i <- n
-      } else {
-        i <- idx + 1
+        st == 2 || st == 3 || st == 5 || st == 8
       }
-    };
-    let endSt = @st;
-    @ok && (endSt == 2 || endSt == 3 || endSt == 5 || endSt == 8)
+    }
   }
 }
 
@@ -1091,43 +989,29 @@ pub verified def parseChunkSizeLine(line: String, maxChunkBytes: Int64): Result 
         if (hn == 0) {
           Err(ProtoError { status: 400, message: "invalid chunk size line" })
         } else {
-          let acc = cell 0;
-          let i = cell 0;
-          let ok = cell true;
           let maxDiv16 = 576460752303423487;
-          while (@i < hn)
-            invariant 0 <= @i && @i <= hn
-            invariant @acc >= 0
-            decreases hn - @i
+          for (i = 0, acc: Int64 = 0)
+            invariant 0 <= i && i <= hn
+            invariant acc >= 0
+            decreases hn - i
           {
-            let idx = @i;
-            let b = strByteAt(hexPart, idx);
-            let d = if (b >= 48 && b <= 57) b - 48
-              else if (b >= 65 && b <= 70) b - 55
-              else if (b >= 97 && b <= 102) b - 87
-              else -1;
-            if (d < 0) {
-              ok <- false;
-              i <- hn
-            } else {
-              let cur = @acc;
-              if (cur > maxDiv16) {
-                ok <- false;
-                i <- hn
+            if (i < hn) {
+              let b = strByteAt(hexPart, i);
+              let d = if (b >= 48 && b <= 57) b - 48
+                else if (b >= 65 && b <= 70) b - 55
+                else if (b >= 97 && b <= 102) b - 87
+                else -1;
+              if (d < 0 || acc > maxDiv16) {
+                Err(ProtoError { status: 400, message: "invalid or overflowing chunk size" })
               } else {
-                acc <- cur * 16 + d;
-                i <- idx + 1
+                continue(i + 1, acc * 16 + d)
               }
-            }
-          };
-          if (!@ok) {
-            Err(ProtoError { status: 400, message: "invalid or overflowing chunk size" })
-          } else {
-            let sz = @acc;
-            if (maxChunkBytes >= 0 && sz > maxChunkBytes) {
-              Err(ProtoError { status: 413, message: "chunked request payload too large" })
             } else {
-              Ok(sz)
+              if (maxChunkBytes >= 0 && acc > maxChunkBytes) {
+                Err(ProtoError { status: 413, message: "chunked request payload too large" })
+              } else {
+                Ok(acc)
+              }
             }
           }
         }
@@ -1153,47 +1037,38 @@ pub verified def parseRequestHead(
     Err(e) -> Err(e),
     Ok(reqLine) -> {
       let startPos = if (firstCr < 0 || firstCr > n - 2) n else firstCr + 2;
-      let hdrs: Cell (List RawHeader) = cell Nil;
-      let err: Cell (Option ProtoError) = cell None;
-      let count = cell 0;
       let maxHdr64 = maxHeaderCount;
-      let pos = cell startPos;
-      while (@pos < n)
-        invariant 0 <= @pos && @pos <= n
-        decreases n - @pos
+      let hdrsRes = for (pos = startPos, hdrs: List RawHeader = Nil, count = 0)
+        invariant 0 <= pos && pos <= n
+        decreases n - pos
       {
-        let start = @pos;
-        let cr = findCrlf(headBlock, start);
-        let lineEnd = if (cr < 0) n else cr;
-        let line = strSlice(headBlock, start, lineEnd);
-        let stop = if (strLen(line) == 0) {
-          true
-        } else if (@count >= maxHdr64) {
-          err <- Some(ProtoError { status: 431, message: "too many request headers" });
-          true
-        } else {
-          match parseHeaderLine(line) {
-            Err(e) -> {
-              err <- Some(e);
-              true
-            },
-            Ok(h) -> {
-              hdrs <- Cons(h, @hdrs);
-              count <- @count + 1;
-              false
-            },
+        if (pos < n) {
+          let cr = findCrlf(headBlock, pos);
+          let lineEnd = if (cr < 0) n else cr;
+          let line = strSlice(headBlock, pos, lineEnd);
+          if (strLen(line) == 0) {
+            Ok(hdrs)
+          } else if (count >= maxHdr64) {
+            Err(ProtoError { status: 431, message: "too many request headers" })
+          } else {
+            match parseHeaderLine(line) {
+              Err(e) -> Err(e),
+              Ok(h) ->
+                if (cr < 0 || cr > n - 2) {
+                  Ok(Cons(h, hdrs))
+                } else {
+                  continue(cr + 2, Cons(h, hdrs), count + 1)
+                },
+            }
           }
-        };
-        if (stop || cr < 0 || cr > n - 2) {
-          pos <- n
         } else {
-          pos <- cr + 2
+          Ok(hdrs)
         }
       };
-      match @err {
-        Some(e) -> Err(e),
-        None -> {
-          let ordered = listRev(@hdrs);
+      match hdrsRes {
+        Err(e) -> Err(e),
+        Ok(hdrsRev) -> {
+          let ordered = listRev(hdrsRev);
           match validateRequestHost(reqLine.versionMinor, reqLine.targetForm, reqLine.authority, ordered) {
             Err(e) -> Err(e),
             Ok(effectiveHostOpt) -> {

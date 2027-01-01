@@ -19,16 +19,11 @@ use web.quic.{
 def assertTrue(label: String, ok: Bool): Result Void String =
   if (ok) Ok(()) else Err("assertion failed: " + label)
 
-def readAllStream(st: QuicStream): Result String String = {
-  let acc = cell "";
-  let more = cell true;
-  while (@more) {
+def readAllStream(st: QuicStream): Result String String =
+  for (acc = "") {
     let chunk = quicStreamRead(st, 4096)?;
-    if (strLen(chunk) == 0) more <- false
-    else acc <- @acc + chunk
-  };
-  Ok(@acc)
-}
+    if (strLen(chunk) == 0) Ok(acc) else continue(acc + chunk)
+  }
 
 def handlePing(): Response = responseText(200, "pong-quic")
 

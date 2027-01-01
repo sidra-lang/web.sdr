@@ -49,45 +49,33 @@ pub def testClientWithHeader(client: TestClient svc, name: String, value: String
 
 def splitTargetPathQuery(target: String): (String, String) = {
   let n = strLen(target);
-  let q = cell -1;
-  let i = cell 0;
-  while (@i < n && @q < 0) {
-    if (strByteAt(target, @i) == 63) {
-      q <- @i
-    } else ();
-    i <- @i + 1
+  let q = for (i = 0) {
+    if (i < n) {
+      if (strByteAt(target, i) == 63) i else continue(i + 1)
+    } else {
+      -1
+    }
   };
-  if (@q < 0) (target, "")
-  else (strSlice(target, 0, @q), strSlice(target, @q + 1, n))
+  if (q < 0) (target, "")
+  else (strSlice(target, 0, q), strSlice(target, q + 1, n))
 }
 
 def mergeHeaders(defaults: Headers, overrides: Headers): Headers = {
   let pairs = headersToList(overrides);
   // Remove default entries once for every header name present in overrides
-  let curRm = cell pairs;
-  let stripped = cell defaults;
-  while (match @curRm { Nil -> false, Cons(_, _) -> true }) {
-    match @curRm {
-      Nil -> (),
-      Cons((k, _), rest) -> {
-        curRm <- rest;
-        stripped <- headersRemove(@stripped, k)
-      },
+  let stripped = for (curRm = pairs, acc = defaults) {
+    match curRm {
+      Nil -> acc,
+      Cons((k, _), rest) -> continue(rest, headersRemove(acc, k)),
     }
   };
   // Append all override values in original order, preserving multi-value headers
-  let curAdd = cell pairs;
-  let acc = cell @stripped;
-  while (match @curAdd { Nil -> false, Cons(_, _) -> true }) {
-    match @curAdd {
-      Nil -> (),
-      Cons((k, v), rest) -> {
-        curAdd <- rest;
-        acc <- headersAppend(@acc, k, v)
-      },
+  for (curAdd = pairs, acc = stripped) {
+    match curAdd {
+      Nil -> acc,
+      Cons((k, v), rest) -> continue(rest, headersAppend(acc, k, v)),
     }
-  };
-  @acc
+  }
 }
 
 def materializeResponse(resp: Response): TestResponse = match resp.body {
@@ -121,11 +109,13 @@ def materializeResponse(resp: Response): TestResponse = match resp.body {
   },
   BodyStream { nextChunk } -> {
     let out = bytesNew();
-    let done = cell false;
-    while (!@done) {
+    for () {
       match nextChunk() {
-        Some(chunk) -> bytesPushStr(out, chunk),
-        None -> done <- true,
+        Some(chunk) -> {
+          bytesPushStr(out, chunk);
+          continue()
+        },
+        None -> (),
       }
     };
     let collected = bytesToString(out);

@@ -108,18 +108,13 @@ pub def hmrConfig(watchDir: String, staticDir: String, buildCmd: List String): H
 // ============================================================================
 
 def strListToJsonArr(xs: List String): Value = {
-  let cur = cell xs;
-  let outRev: Cell (List Value) = cell Nil;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons(s, rest) -> {
-        cur <- rest;
-        outRev <- Cons(VStr(s), @outRev)
-      },
+  let outRev = for (cur = xs, acc: List Value = Nil) {
+    match cur {
+      Nil -> acc,
+      Cons(s, rest) -> continue(rest, Cons(VStr(s), acc)),
     }
   };
-  VArr(listRev(@outRev))
+  VArr(listRev(outRev))
 }
 
 /// Format an `HmrEvent` as a WHATWG Server-Sent Events frame (`event: ...\ndata: {...}\n\n`).
@@ -172,23 +167,23 @@ def findSubstrAsciiCi(hay: String, needleLower: String): Int = {
     -1
   } else {
     let limit = hn - nn;
-    let i = cell 0;
-    let found = cell (-1);
-    while (@i <= limit && @found < 0) {
-      let base = @i;
-      let j = cell 0;
-      let matched = cell true;
-      while (@j < nn && @matched) {
-        let hb = strByteAt(hay, base + @j) & 255;
-        let lb = if (hb >= 65 && hb <= 90) hb + 32 else hb;
-        let nb = strByteAt(needleLower, @j) & 255;
-        if (lb != nb) { matched <- false } else ();
-        j <- @j + 1
-      };
-      if (@matched) { found <- base } else ();
-      i <- base + 1
-    };
-    @found
+    for (i = 0) {
+      if (i <= limit) {
+        let matched = for (j = 0) {
+          if (j < nn) {
+            let hb = strByteAt(hay, i + j) & 255;
+            let lb = if (hb >= 65 && hb <= 90) hb + 32 else hb;
+            let nb = strByteAt(needleLower, j) & 255;
+            if (lb != nb) false else continue(j + 1)
+          } else {
+            true
+          }
+        };
+        if (matched) i else continue(i + 1)
+      } else {
+        -1
+      }
+    }
   }
 }
 
@@ -279,19 +274,14 @@ pub def hmrHubVersion(hub: HmrHub): Int = match hub {
 pub def hmrSubscriberCount(hub: HmrHub): Int = match hub {
   HmrHub { cfg: _, version: _, stopped: _, state, watcher: _, staticCache: _ } -> {
     let st = mvarTake(state);
-    let cnt = cell 0;
-    let cur = cell st.subs;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-      match @cur {
-        Nil -> (),
-        Cons(_, rest) -> {
-          cnt <- @cnt + 1;
-          cur <- rest
-        },
+    let cnt = for (cur = st.subs, n = 0) {
+      match cur {
+        Nil -> n,
+        Cons(_, rest) -> continue(rest, n + 1),
       }
     };
     mvarPut(state, st);
-    @cnt
+    cnt
   },
 }
 
@@ -314,20 +304,14 @@ pub def hmrStatusJson(hub: HmrHub): String = match hub {
 }
 
 def removeSubById(subs: List HmrSub, targetId: Int): List HmrSub = {
-  let cur = cell subs;
-  let keepRev: Cell (List HmrSub) = cell Nil;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons(sub, rest) -> {
-        cur <- rest;
-        if (sub.id != targetId) {
-          keepRev <- Cons(sub, @keepRev)
-        } else ()
-      },
+  let keepRev = for (cur = subs, acc: List HmrSub = Nil) {
+    match cur {
+      Nil -> acc,
+      Cons(sub, rest) ->
+        if (sub.id != targetId) continue(rest, Cons(sub, acc)) else continue(rest, acc),
     }
   };
-  listRev(@keepRev)
+  listRev(keepRev)
 }
 
 /// Broadcast `ev` to all active SSE subscribers on `hub` and update hub status.
@@ -341,19 +325,16 @@ pub def hmrPublish(hub: HmrHub, ev: HmrEvent): Void = match hub {
       HmrFullReload { version: _, durationMs, changed: _ } -> ("ready", "", durationMs),
       HmrError { version: _, durationMs, message } -> ("error", message, durationMs),
     };
-    let cur = cell st.subs;
-    let aliveRev: Cell (List HmrSub) = cell Nil;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-      match @cur {
-        Nil -> (),
-        Cons(sub, rest) -> {
-          cur <- rest;
+    let aliveRev = for (cur = st.subs, acc: List HmrSub = Nil) {
+      match cur {
+        Nil -> acc,
+        Cons(sub, rest) ->
           if (!chanIsClosed(sub.ch) && chanSend(sub.ch, ev)) {
-            aliveRev <- Cons(sub, @aliveRev)
+            continue(rest, Cons(sub, acc))
           } else {
-            chanClose(sub.ch)
-          }
-        },
+            chanClose(sub.ch);
+            continue(rest, acc)
+          },
       }
     };
     mvarPut(state, HmrHubState {
@@ -361,7 +342,7 @@ pub def hmrPublish(hub: HmrHub, ev: HmrEvent): Void = match hub {
       lastError: nextErr,
       lastDurationMs: nextDur,
       nextSubId: st.nextSubId,
-      subs: listRev(@aliveRev),
+      subs: listRev(aliveRev),
     })
   },
 }
@@ -415,20 +396,13 @@ data FileStamp {
   }
 } : Eq
 
-def strListAnySuffix(s: String, suffixes: List String): Bool = {
-  let cur = cell suffixes;
-  let hit = cell false;
-  while (match @cur { Nil -> false, Cons(_, _) -> true } && !@hit) {
-    match @cur {
-      Nil -> (),
-      Cons(suf, rest) -> {
-        cur <- rest;
-        if (strEndsWith(s, suf)) { hit <- true } else ()
-      },
+def strListAnySuffix(s: String, suffixes: List String): Bool =
+  for (cur = suffixes) {
+    match cur {
+      Nil -> false,
+      Cons(suf, rest) -> if (strEndsWith(s, suf)) true else continue(rest),
     }
-  };
-  @hit
-}
+  }
 
 def shouldIgnoreDirName(name: String): Bool =
   name == "."
@@ -448,13 +422,11 @@ def scanDirInto(dir: String, exts: List String, outRev: Cell (List FileStamp)): 
     } else ()
   } else match readDir(dir) {
     Err(_) -> (),
-    Ok(entries) -> {
-      let cur = cell entries;
-      while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-        match @cur {
+    Ok(entries) ->
+      for (cur = entries) {
+        match cur {
           Nil -> (),
           Cons(name, rest) -> {
-            cur <- rest;
             if (!shouldIgnoreDirName(name)) {
               let full = if (strEndsWith(dir, "/")) dir + name else dir + "/" + name;
               if (isDir(full)) {
@@ -464,97 +436,74 @@ def scanDirInto(dir: String, exts: List String, outRev: Cell (List FileStamp)): 
                 let sz = match fileSize(full) { Some(v) -> v, None -> 0 };
                 outRev <- Cons(FileStamp { path: full, mtimeMs: mt, size: sz }, @outRev)
               } else ()
-            } else ()
+            } else ();
+            continue(rest)
           },
         }
-      }
-    },
+      },
   }
 
 def scanWatchSnapshot(dirs: List String, exts: List String): List FileStamp = {
   let outRev: Cell (List FileStamp) = cell Nil;
-  let cur = cell dirs;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
+  for (cur = dirs) {
+    match cur {
       Nil -> (),
       Cons(d, rest) -> {
-        cur <- rest;
         if (strLen(d) > 0) {
           scanDirInto(d, exts, outRev)
-        } else ()
+        } else ();
+        continue(rest)
       },
     }
   };
   listRev(@outRev)
 }
 
-def findStamp(stamps: List FileStamp, targetPath: String): Option FileStamp = {
-  let cur = cell stamps;
-  let found: Cell (Option FileStamp) = cell None;
-  while (match @cur { Nil -> false, Cons(_, _) -> true } && match @found { None -> true, Some(_) -> false }) {
-    match @cur {
-      Nil -> (),
-      Cons(st, rest) -> {
-        cur <- rest;
-        if (st.path == targetPath) { found <- Some(st) } else ()
-      },
+def findStamp(stamps: List FileStamp, targetPath: String): Option FileStamp =
+  for (cur = stamps) {
+    match cur {
+      Nil -> None,
+      Cons(st, rest) -> if (st.path == targetPath) Some(st) else continue(rest),
     }
-  };
-  @found
-}
+  }
 
 def diffSnapshots(prev: List FileStamp, next: List FileStamp): List String = {
-  let changedRev: Cell (List String) = cell Nil;
-  let curN = cell next;
-  while (match @curN { Nil -> false, Cons(_, _) -> true }) {
-    match @curN {
-      Nil -> (),
-      Cons(ns, rest) -> {
-        curN <- rest;
-        match findStamp(prev, ns.path) {
-          None -> changedRev <- Cons(ns.path, @changedRev),
-          Some(ps) ->
-            if (ps.mtimeMs != ns.mtimeMs || ps.size != ns.size) {
-              changedRev <- Cons(ns.path, @changedRev)
-            } else (),
-        }
+  let changed1 = for (curN = next, acc: List String = Nil) {
+    match curN {
+      Nil -> acc,
+      Cons(ns, rest) -> match findStamp(prev, ns.path) {
+        None -> continue(rest, Cons(ns.path, acc)),
+        Some(ps) ->
+          if (ps.mtimeMs != ns.mtimeMs || ps.size != ns.size) {
+            continue(rest, Cons(ns.path, acc))
+          } else {
+            continue(rest, acc)
+          },
       },
     }
   };
-  let curP = cell prev;
-  while (match @curP { Nil -> false, Cons(_, _) -> true }) {
-    match @curP {
-      Nil -> (),
-      Cons(ps, rest) -> {
-        curP <- rest;
-        match findStamp(next, ps.path) {
-          None -> changedRev <- Cons(ps.path, @changedRev),
-          Some(_) -> (),
-        }
+  let changedRev = for (curP = prev, acc = changed1) {
+    match curP {
+      Nil -> acc,
+      Cons(ps, rest) -> match findStamp(next, ps.path) {
+        None -> continue(rest, Cons(ps.path, acc)),
+        Some(_) -> continue(rest, acc),
       },
     }
   };
-  listRev(@changedRev)
+  listRev(changedRev)
 }
 
 def shouldFullReloadFor(changed: List String, fullReloadExts: List String): Bool = match changed {
   Nil -> false,
-  Cons(_, _) -> {
-    let cur = cell changed;
-    let allFull = cell true;
-    while (match @cur { Nil -> false, Cons(_, _) -> true } && @allFull) {
-      match @cur {
-        Nil -> (),
-        Cons(p, rest) -> {
-          cur <- rest;
-          if (!strListAnySuffix(p, fullReloadExts)) {
-            allFull <- false
-          } else ()
-        },
+  Cons(_, _) ->
+    for (cur = changed) {
+      match cur {
+        Nil -> true,
+        Cons(p, rest) ->
+          if (!strListAnySuffix(p, fullReloadExts)) false else continue(rest),
       }
-    };
-    @allFull
-  },
+    },
 }
 
 def combineBuildOutput(stdout: String, stderr: String): String =
@@ -640,30 +589,29 @@ pub def hmrStart(hub: HmrHub): Void = match hub {
         let act: Actor Int = actorSpawn(() -> 0);
         mvarPut(watcher, Some(act));
         let pollMs = if (cfg.pollIntervalMs >= 30) cfg.pollIntervalMs else 150;
-        actorSend(act, _ -> {
-          let prevSnap = cell scanWatchSnapshot(cfg.watchDirs, cfg.extensions);
-          while (atomicLoad(stopped) == 0) {
+        actorSend(act, _ -> for (prevSnap = scanWatchSnapshot(cfg.watchDirs, cfg.extensions)) {
+          if (atomicLoad(stopped) == 0) {
             sleepMs(pollMs);
             if (atomicLoad(stopped) == 0) {
               let nextSnap = scanWatchSnapshot(cfg.watchDirs, cfg.extensions);
-              let diff = diffSnapshots(@prevSnap, nextSnap);
+              let diff = diffSnapshots(prevSnap, nextSnap);
               match diff {
-                Nil -> (),
+                Nil -> continue(prevSnap),
                 Cons(_, _) -> {
                   // Brief debounce to coalesce multi-file saves / atomic editor renames
                   sleepMs(60);
                   let settledSnap = scanWatchSnapshot(cfg.watchDirs, cfg.extensions);
-                  let settledDiff = diffSnapshots(@prevSnap, settledSnap);
-                  prevSnap <- settledSnap;
+                  let settledDiff = diffSnapshots(prevSnap, settledSnap);
                   let files = match settledDiff { Nil -> diff, Cons(_, _) -> settledDiff };
                   if (atomicLoad(stopped) == 0) {
                     let _ = hmrTriggerBuild(hub, files, false);
                     ()
-                  } else ()
+                  } else ();
+                  continue(settledSnap)
                 },
               }
             } else ()
-          }
+          } else ()
         })
       },
     }
@@ -675,13 +623,12 @@ pub def hmrStop(hub: HmrHub): Void = match hub {
   HmrHub { cfg: _, version: _, stopped, state, watcher, staticCache: _ } -> {
     atomicStore(stopped, 1);
     let st = mvarTake(state);
-    let cur = cell st.subs;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-      match @cur {
+    for (cur = st.subs) {
+      match cur {
         Nil -> (),
         Cons(sub, rest) -> {
-          cur <- rest;
-          chanClose(sub.ch)
+          chanClose(sub.ch);
+          continue(rest)
         },
       }
     };
@@ -719,31 +666,22 @@ pub def hmrSseHandler(hub: HmrHub): Response = match hub {
         sentInit <- true;
         Some(hmrFormatSseEvent(initEv))
       } else {
-        let waited = cell 0;
-        let out: Cell (Option String) = cell None;
-        let done = cell false;
-        while (!@done) {
+        for (waited = 0) {
           match chanTryRecv(ch) {
-            Some(ev) -> {
-              out <- Some(hmrFormatSseEvent(ev));
-              done <- true
-            },
+            Some(ev) -> Some(hmrFormatSseEvent(ev)),
             None ->
               if (atomicLoad(stopped) != 0 || chanIsClosed(ch)) {
                 closed <- true;
                 hmrUnregisterSub(hub, subId, ch);
-                out <- None;
-                done <- true
-              } else if (@waited >= keepalive) {
-                out <- Some(": ping\n\n");
-                done <- true
+                None
+              } else if (waited >= keepalive) {
+                Some(": ping\n\n")
               } else {
                 sleepMs(50);
-                waited <- @waited + 50
+                continue(waited + 50)
               },
           }
-        };
-        @out
+        }
       }
     );
     responseSetHeader(resp0, "x-accel-buffering", "no")
@@ -760,10 +698,11 @@ def hmrCompBytesToImm(cb: CompBytes): ImmArray Int = match cb {
       arr
     } else {
       let out = arrayNew(n, 0);
-      let i = cell 0;
-      while (@i < n) {
-        arraySet(out, @i, immArrayGet(arr, @i) & 255);
-        i <- @i + 1
+      for (i = 0) {
+        if (i < n) {
+          arraySet(out, i, immArrayGet(arr, i) & 255);
+          continue(i + 1)
+        } else ()
       };
       arrayFreeze(out)
     },
@@ -777,38 +716,27 @@ def hmrGzipBytes(raw: ImmArray Int): Option (ImmArray Int) =
     Err(_) -> None,
   }
 
-def hmrFindCachedGz(entries: List HmrStaticCacheEntry, path: String, mtimeMs: Int, size: Int): Option (ImmArray Int) = {
-  let cur = cell entries;
-  let found: Cell (Option (ImmArray Int)) = cell None;
-  while (match @cur { Nil -> false, Cons(_, _) -> true } && match @found { None -> true, Some(_) -> false }) {
-    match @cur {
-      Nil -> (),
-      Cons(e, rest) -> {
-        cur <- rest;
-        if (e.path == path && e.mtimeMs == mtimeMs && e.size == size) {
-          found <- Some(e.gzBytes)
-        } else ()
-      },
+def hmrFindCachedGz(entries: List HmrStaticCacheEntry, path: String, mtimeMs: Int, size: Int): Option (ImmArray Int) =
+  for (cur = entries) {
+    match cur {
+      Nil -> None,
+      Cons(e, rest) ->
+        if (e.path == path && e.mtimeMs == mtimeMs && e.size == size) Some(e.gzBytes) else continue(rest),
     }
-  };
-  @found
-}
+  }
 
 def hmrTakeFirst(xs: List HmrStaticCacheEntry, limit: Int): List HmrStaticCacheEntry = {
-  let cur = cell xs;
-  let cnt = cell 0;
-  let outRev: Cell (List HmrStaticCacheEntry) = cell Nil;
-  while (match @cur { Nil -> false, Cons(_, _) -> true } && @cnt < limit) {
-    match @cur {
-      Nil -> (),
-      Cons(x, rest) -> {
-        cur <- rest;
-        outRev <- Cons(x, @outRev);
-        cnt <- @cnt + 1
-      },
+  let outRev = for (cur = xs, cnt = 0, acc: List HmrStaticCacheEntry = Nil) {
+    if (cnt < limit) {
+      match cur {
+        Nil -> acc,
+        Cons(x, rest) -> continue(rest, cnt + 1, Cons(x, acc)),
+      }
+    } else {
+      acc
     }
   };
-  listRev(@outRev)
+  listRev(outRev)
 }
 
 def hmrUpsertCachedGz(cache: MVar (List HmrStaticCacheEntry), entry: HmrStaticCacheEntry): Void = {

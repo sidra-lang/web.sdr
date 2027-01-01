@@ -85,24 +85,15 @@ def headersReplaceEntry(
   key: String,
   vals: List String,
 ): List (String, List String) = {
-  let cur = cell entries;
-  let out: Cell (List (String, List String)) = cell Nil;
-  let replaced = cell false;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons((k, vs), rest) -> {
-        cur <- rest;
-        if (k == key) {
-          out <- Cons((key, vals), @out);
-          replaced <- true
-        } else {
-          out <- Cons((k, vs), @out)
-        }
-      },
+  let (out, replaced) = for (cur = entries, acc: List (String, List String) = Nil, rep = false) {
+    match cur {
+      Nil -> (acc, rep),
+      Cons((k, vs), rest) ->
+        if (k == key) continue(rest, Cons((key, vals), acc), true)
+        else continue(rest, Cons((k, vs), acc), rep),
     }
   };
-  let res = if (@replaced) @out else Cons((key, vals), @out);
+  let res = if (replaced) out else Cons((key, vals), out);
   listRev(res)
 }
 
@@ -130,20 +121,14 @@ pub def headersRemove(h: Headers, name: String): Headers = {
   let key = asciiLower(name);
   match h {
     Headers { entries } -> {
-      let cur = cell entries;
-      let out: Cell (List (String, List String)) = cell Nil;
-      while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-        match @cur {
-          Nil -> (),
-          Cons((k, vs), rest) -> {
-            cur <- rest;
-            if (k != key) {
-              out <- Cons((k, vs), @out)
-            } else ()
-          },
+      let out = for (cur = entries, acc: List (String, List String) = Nil) {
+        match cur {
+          Nil -> acc,
+          Cons((k, vs), rest) ->
+            if (k != key) continue(rest, Cons((k, vs), acc)) else continue(rest, acc),
         }
       };
-      Headers { entries: listRev(@out) }
+      Headers { entries: listRev(out) }
     },
   }
 }
@@ -177,45 +162,32 @@ pub def headersHas(h: Headers, name: String): Bool = match headersGet(h, name) {
 }
 
 /// Construct `Headers` from a list of `(name, value)` pairs (preserving multi-value headers).
-pub def headersFromList(pairs: List (String, String)): Headers = {
-  let cur = cell pairs;
-  let acc = cell headersEmpty();
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons((k, v), rest) -> {
-        cur <- rest;
-        acc <- headersAppend(@acc, k, v)
-      },
+pub def headersFromList(pairs: List (String, String)): Headers =
+  for (cur = pairs, acc = headersEmpty()) {
+    match cur {
+      Nil -> acc,
+      Cons((k, v), rest) -> continue(rest, headersAppend(acc, k, v)),
     }
-  };
-  @acc
-}
+  }
 
 /// Flatten `Headers` into a list of `(lowercased_name, value)` pairs.
 pub def headersToList(h: Headers): List (String, String) = match h {
   Headers { entries } -> {
-    let cur = cell entries;
-    let out: Cell (List (String, String)) = cell Nil;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-      match @cur {
-        Nil -> (),
+    let out = for (cur = entries, acc: List (String, String) = Nil) {
+      match cur {
+        Nil -> acc,
         Cons((k, vs), rest) -> {
-          cur <- rest;
-          let vc = cell vs;
-          while (match @vc { Nil -> false, Cons(_, _) -> true }) {
-            match @vc {
-              Nil -> (),
-              Cons(v, vr) -> {
-                vc <- vr;
-                out <- Cons((k, v), @out)
-              },
+          let nextAcc = for (vc = vs, a = acc) {
+            match vc {
+              Nil -> a,
+              Cons(v, vr) -> continue(vr, Cons((k, v), a)),
             }
-          }
+          };
+          continue(rest, nextAcc)
         },
       }
     };
-    listRev(@out)
+    listRev(out)
   },
 }
 
@@ -309,24 +281,13 @@ pub def requestWithVersion(
   }
 
 /// Look up a named extension value attached by middleware (e.g. `"request_id"`, `"auth_subject"`).
-pub def requestExtension(parts: RequestParts, key: String): Option String = {
-  let cur = cell parts.extensions;
-  let res: Cell (Option String) = cell None;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons((k, v), rest) -> {
-        if (k == key) {
-          res <- Some(v);
-          cur <- Nil
-        } else {
-          cur <- rest
-        }
-      },
+pub def requestExtension(parts: RequestParts, key: String): Option String =
+  for (cur = parts.extensions) {
+    match cur {
+      Nil -> None,
+      Cons((k, v), rest) -> if (k == key) Some(v) else continue(rest),
     }
-  };
-  @res
-}
+  }
 
 /// Return a copy of `req` with extension `(key, val)` attached.
 pub def requestSetExtension(req: Request, key: String, val: String): Request = {
@@ -403,15 +364,13 @@ def immBytesEq(a: ImmArray Int, b: ImmArray Int): Bool = {
   if (na != nb) {
     false
   } else {
-    let i = cell 0;
-    let eq = cell true;
-    while (@i < na && @eq) {
-      if ((immArrayGet(a, @i) & 255) != (immArrayGet(b, @i) & 255)) {
-        eq <- false
-      } else ();
-      i <- @i + 1
-    };
-    @eq
+    for (i = 0) {
+      if (i < na) {
+        if ((immArrayGet(a, i) & 255) != (immArrayGet(b, i) & 255)) false else continue(i + 1)
+      } else {
+        true
+      }
+    }
   }
 }
 
@@ -542,26 +501,24 @@ pub def sseData(payload: String): String = {
     "data: \n\n"
   } else {
     let out = bytesNew();
-    let lineStart = cell 0;
-    let i = cell 0;
-    while (@i < n) {
-      let b = strByteAt(payload, @i);
-      if (b == 13 || b == 10) {
-        bytesPushStr(out, "data: ");
-        bytesPushStr(out, strSlice(payload, @lineStart, @i));
-        bytesPushByte(out, 10);
-        if (b == 13 && @i + 1 < n && strByteAt(payload, @i + 1) == 10) {
-          i <- @i + 2
+    let finalStart = for (i = 0, lineStart = 0) {
+      if (i < n) {
+        let b = strByteAt(payload, i);
+        if (b == 13 || b == 10) {
+          bytesPushStr(out, "data: ");
+          bytesPushStr(out, strSlice(payload, lineStart, i));
+          bytesPushByte(out, 10);
+          let nextI = if (b == 13 && i + 1 < n && strByteAt(payload, i + 1) == 10) i + 2 else i + 1;
+          continue(nextI, nextI)
         } else {
-          i <- @i + 1
-        };
-        lineStart <- @i
+          continue(i + 1, lineStart)
+        }
       } else {
-        i <- @i + 1
+        lineStart
       }
     };
     bytesPushStr(out, "data: ");
-    bytesPushStr(out, strSlice(payload, @lineStart, n));
+    bytesPushStr(out, strSlice(payload, finalStart, n));
     bytesPushStr(out, "\n\n");
     bytesToString(out)
   }
@@ -570,13 +527,14 @@ pub def sseData(payload: String): String = {
 def sanitizeSseSingleLine(s: String): String = {
   let n = strLen(s);
   let out = bytesNew();
-  let i = cell 0;
-  while (@i < n) {
-    let b = strByteAt(s, @i);
-    if (b != 13 && b != 10 && b != 0) {
-      bytesPushByte(out, b)
-    } else ();
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let b = strByteAt(s, i);
+      if (b != 13 && b != 10 && b != 0) {
+        bytesPushByte(out, b)
+      } else ();
+      continue(i + 1)
+    } else ()
   };
   bytesToString(out)
 }
@@ -777,31 +735,16 @@ instance (FromJson a) => FromJson (Option a) {
 
 instance (FromJson a) => FromJson (List a) {
   def fromJson(v) = match v {
-    VArr(xs) -> {
-      let cur = cell xs;
-      let idx = cell 0;
-      let out: Cell (List a) = cell Nil;
-      let err: Cell (Option DecodeErr) = cell None;
-      while (match @cur { Nil -> false, Cons(_, _) -> true } && match @err { None -> true, Some(_) -> false }) {
-        match @cur {
-          Nil -> (),
-          Cons(item, rest) -> {
-            cur <- rest;
-            match fromJson(item) {
-              Ok(val) -> {
-                out <- Cons(val, @out);
-                idx <- @idx + 1
-              },
-              Err(e) -> err <- Some(prependJsonIndex(@idx, e)),
-            }
+    VArr(xs) ->
+      for (cur = xs, idx = 0, out: List a = Nil) {
+        match cur {
+          Nil -> Ok(listRev(out)),
+          Cons(item, rest) -> match fromJson(item) {
+            Ok(val) -> continue(rest, idx + 1, Cons(val, out)),
+            Err(e) -> Err(prependJsonIndex(idx, e)),
           },
         }
-      };
-      match @err {
-        Some(e) -> Err(e),
-        None -> Ok(listRev(@out)),
-      }
-    },
+      },
     _ -> Err(makeErr("$", "expected array")),
   }
 }
@@ -905,18 +848,13 @@ instance (ToJson a) => ToJson (Option a) {
 
 instance (ToJson a) => ToJson (List a) {
   def toJson(xs) = {
-    let cur = cell xs;
-    let out: Cell (List Value) = cell Nil;
-    while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-      match @cur {
-        Nil -> (),
-        Cons(x, rest) -> {
-          cur <- rest;
-          out <- Cons(toJson(x), @out)
-        },
+    let out = for (cur = xs, acc: List Value = Nil) {
+      match cur {
+        Nil -> acc,
+        Cons(x, rest) -> continue(rest, Cons(toJson(x), acc)),
       }
     };
-    VArr(listRev(@out))
+    VArr(listRev(out))
   }
 }
 
@@ -969,34 +907,29 @@ pub def parseQueryPairs(rawQuery: String): Result (List (String, String)) ApiErr
   if (n == 0) {
     Ok(Nil)
   } else {
-    let i = cell 0;
-    let out: Cell (List (String, String)) = cell Nil;
-    let err: Cell (Option ApiError) = cell None;
-    while (@i < n && match @err { None -> true, Some(_) -> false }) {
-      let start = @i;
-      let amp = cell start;
-      while (@amp < n && strByteAt(rawQuery, @amp) != 38) {
-        amp <- @amp + 1
-      };
-      let endIdx = @amp;
-      if (endIdx > start) {
-        let eqPos = cell start;
-        while (@eqPos < endIdx && strByteAt(rawQuery, @eqPos) != 61) {
-          eqPos <- @eqPos + 1
+    for (i = 0, out: List (String, String) = Nil) {
+      if (i < n) {
+        let endIdx = for (amp = i) {
+          if (amp < n && strByteAt(rawQuery, amp) != 38) continue(amp + 1) else amp
         };
-        let rawK = strSlice(rawQuery, start, @eqPos);
-        let rawV = if (@eqPos < endIdx) strSlice(rawQuery, @eqPos + 1, endIdx) else "";
-        match (formDecode(rawK), formDecode(rawV)) {
-          (Ok(k), Ok(v)) -> out <- Cons((k, v), @out),
-          (Err(e), _) -> err <- Some(BadRequest("invalid query key: " + e)),
-          (_, Err(e)) -> err <- Some(BadRequest("invalid query value: " + e)),
+        let nextI = if (endIdx < n) endIdx + 1 else n;
+        if (endIdx > i) {
+          let eqPos = for (ep = i) {
+            if (ep < endIdx && strByteAt(rawQuery, ep) != 61) continue(ep + 1) else ep
+          };
+          let rawK = strSlice(rawQuery, i, eqPos);
+          let rawV = if (eqPos < endIdx) strSlice(rawQuery, eqPos + 1, endIdx) else "";
+          match (formDecode(rawK), formDecode(rawV)) {
+            (Ok(k), Ok(v)) -> continue(nextI, Cons((k, v), out)),
+            (Err(e), _) -> Err(BadRequest("invalid query key: " + e)),
+            (_, Err(e)) -> Err(BadRequest("invalid query value: " + e)),
+          }
+        } else {
+          continue(nextI, out)
         }
-      } else ();
-      i <- if (endIdx < n) endIdx + 1 else n
-    };
-    match @err {
-      Some(e) -> Err(e),
-      None -> Ok(listRev(@out)),
+      } else {
+        Ok(listRev(out))
+      }
     }
   }
 }
@@ -1205,10 +1138,11 @@ pub data Bytes(ImmArray Int)
 pub def stringToImmBytes(s: String): ImmArray Int = {
   let n = strLen(s);
   let arr = arrayNew(n, 0);
-  let i = cell 0;
-  while (@i < n) {
-    arraySet(arr, @i, strByteAt(s, @i) & 255);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      arraySet(arr, i, strByteAt(s, i) & 255);
+      continue(i + 1)
+    } else ()
   };
   arrayFreeze(arr)
 }
@@ -1217,10 +1151,11 @@ pub def stringToImmBytes(s: String): ImmArray Int = {
 pub def immBytesToString(bs: ImmArray Int): String = {
   let n = immArrayLen(bs);
   let out = bytesNew();
-  let i = cell 0;
-  while (@i < n) {
-    bytesPushByte(out, immArrayGet(bs, @i) & 255);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      bytesPushByte(out, immArrayGet(bs, i) & 255);
+      continue(i + 1)
+    } else ()
   };
   bytesToString(out)
 }
@@ -1333,104 +1268,76 @@ instance FromRequest s Request {
 /// and truncated multi-byte sequences).
 pub def isValidUtf8Bytes(bs: ImmArray Int): Bool = {
   let n = immArrayLen(bs);
-  let i = cell 0;
-  let ok = cell true;
-  while (@i < n && @ok) {
-    let idx = @i;
-    let b0 = immArrayGet(bs, idx) & 255;
-    if (b0 <= 0x7F) {
-      i <- idx + 1
-    } else if (b0 >= 0xC2 && b0 <= 0xDF) {
-      if (idx + 1 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        if (b1 >= 0x80 && b1 <= 0xBF) {
-          i <- idx + 2
+  for (i = 0) {
+    if (i < n) {
+      let b0 = immArrayGet(bs, i) & 255;
+      if (b0 <= 0x7F) {
+        continue(i + 1)
+      } else if (b0 >= 0xC2 && b0 <= 0xDF) {
+        if (i + 1 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          if (b1 >= 0x80 && b1 <= 0xBF) continue(i + 2) else false
         }
-      }
-    } else if (b0 == 0xE0) {
-      if (idx + 2 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        let b2 = immArrayGet(bs, idx + 2) & 255;
-        if (b1 >= 0xA0 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF) {
-          i <- idx + 3
+      } else if (b0 == 0xE0) {
+        if (i + 2 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          let b2 = immArrayGet(bs, i + 2) & 255;
+          if (b1 >= 0xA0 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF) continue(i + 3) else false
         }
-      }
-    } else if ((b0 >= 0xE1 && b0 <= 0xEC) || (b0 >= 0xEE && b0 <= 0xEF)) {
-      if (idx + 2 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        let b2 = immArrayGet(bs, idx + 2) & 255;
-        if (b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF) {
-          i <- idx + 3
+      } else if ((b0 >= 0xE1 && b0 <= 0xEC) || (b0 >= 0xEE && b0 <= 0xEF)) {
+        if (i + 2 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          let b2 = immArrayGet(bs, i + 2) & 255;
+          if (b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF) continue(i + 3) else false
         }
-      }
-    } else if (b0 == 0xED) {
-      if (idx + 2 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        let b2 = immArrayGet(bs, idx + 2) & 255;
-        if (b1 >= 0x80 && b1 <= 0x9F && b2 >= 0x80 && b2 <= 0xBF) {
-          i <- idx + 3
+      } else if (b0 == 0xED) {
+        if (i + 2 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          let b2 = immArrayGet(bs, i + 2) & 255;
+          if (b1 >= 0x80 && b1 <= 0x9F && b2 >= 0x80 && b2 <= 0xBF) continue(i + 3) else false
         }
-      }
-    } else if (b0 == 0xF0) {
-      if (idx + 3 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        let b2 = immArrayGet(bs, idx + 2) & 255;
-        let b3 = immArrayGet(bs, idx + 3) & 255;
-        if (b1 >= 0x90 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) {
-          i <- idx + 4
+      } else if (b0 == 0xF0) {
+        if (i + 3 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          let b2 = immArrayGet(bs, i + 2) & 255;
+          let b3 = immArrayGet(bs, i + 3) & 255;
+          if (b1 >= 0x90 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) continue(i + 4) else false
         }
-      }
-    } else if (b0 >= 0xF1 && b0 <= 0xF3) {
-      if (idx + 3 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        let b2 = immArrayGet(bs, idx + 2) & 255;
-        let b3 = immArrayGet(bs, idx + 3) & 255;
-        if (b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) {
-          i <- idx + 4
+      } else if (b0 >= 0xF1 && b0 <= 0xF3) {
+        if (i + 3 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          let b2 = immArrayGet(bs, i + 2) & 255;
+          let b3 = immArrayGet(bs, i + 3) & 255;
+          if (b1 >= 0x80 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) continue(i + 4) else false
         }
-      }
-    } else if (b0 == 0xF4) {
-      if (idx + 3 >= n) {
-        ok <- false
-      } else {
-        let b1 = immArrayGet(bs, idx + 1) & 255;
-        let b2 = immArrayGet(bs, idx + 2) & 255;
-        let b3 = immArrayGet(bs, idx + 3) & 255;
-        if (b1 >= 0x80 && b1 <= 0x8F && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) {
-          i <- idx + 4
+      } else if (b0 == 0xF4) {
+        if (i + 3 >= n) {
+          false
         } else {
-          ok <- false
+          let b1 = immArrayGet(bs, i + 1) & 255;
+          let b2 = immArrayGet(bs, i + 2) & 255;
+          let b3 = immArrayGet(bs, i + 3) & 255;
+          if (b1 >= 0x80 && b1 <= 0x8F && b2 >= 0x80 && b2 <= 0xBF && b3 >= 0x80 && b3 <= 0xBF) continue(i + 4) else false
         }
+      } else {
+        false
       }
     } else {
-      ok <- false
+      true
     }
-  };
-  @ok
+  }
 }
 
 /// Strictly decode `ImmArray Int` bytes into a UTF-8 `String`, rejecting BOTH invalid RFC 3629
@@ -1442,19 +1349,19 @@ pub def decodeTextBytesStrict(bs: ImmArray Int): Result String ApiError =
   } else {
     let n = immArrayLen(bs);
     let out = bytesNew();
-    let i = cell 0;
-    let hasNul = cell false;
-    while (@i < n && !@hasNul) {
-      let b = immArrayGet(bs, @i) & 255;
-      if (b == 0) {
-        hasNul <- true
+    for (i = 0) {
+      if (i < n) {
+        let b = immArrayGet(bs, i) & 255;
+        if (b == 0) {
+          Err(BadRequest("NUL byte (0x00) not allowed in UTF-8 text/JSON body"))
+        } else {
+          bytesPushByte(out, b);
+          continue(i + 1)
+        }
       } else {
-        bytesPushByte(out, b);
-        i <- @i + 1
+        Ok(bytesToString(out))
       }
-    };
-    if (@hasNul) Err(BadRequest("NUL byte (0x00) not allowed in UTF-8 text/JSON body"))
-    else Ok(bytesToString(out))
+    }
   }
 
 instance FromRequest s Text {
@@ -1874,22 +1781,14 @@ def findMethodHandler(entries: List (MethodEntry s), m: Method): Option ((Reques
 }
 
 def collectAllowHeader(entries: List (MethodEntry s)): String = {
-  let cur = cell entries;
-  let names: Cell (List String) = cell Nil;
-  let hasGet = cell false;
-  let hasHead = cell false;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons(MethodEntry { method, handler: _ }, rest) -> {
-        cur <- rest;
-        if (method == Get) { hasGet <- true } else ();
-        if (method == Head) { hasHead <- true } else ();
-        names <- Cons(methodToString(method), @names)
-      },
+  let (names, hasGet, hasHead) = for (cur = entries, acc: List String = Nil, hg = false, hh = false) {
+    match cur {
+      Nil -> (acc, hg, hh),
+      Cons(MethodEntry { method, handler: _ }, rest) ->
+        continue(rest, Cons(methodToString(method), acc), hg || method == Get, hh || method == Head),
     }
   };
-  let finalNames = if (@hasGet && !@hasHead) Cons("HEAD", @names) else @names;
+  let finalNames = if (hasGet && !hasHead) Cons("HEAD", names) else names;
   strJoin(listRev(finalNames), ", ")
 }
 
@@ -2272,40 +2171,30 @@ pub opaque data Router s {
 /// Fallbacks inside `scope`/`mount` are bound strictly to that prefix (selected by longest prefix).
 pub def buildRouter(state: s, routes: List (Route s)): Result (Router s) String = {
   let flat = flattenRoutes(Nil, h -> h, routes);
-  let cur = cell flat;
-  let root = cell emptyRadixNode();
-  let err: Cell (Option String) = cell None;
-  while (match @cur { Nil -> false, Cons(_, _) -> true } && match @err { None -> true, Some(_) -> false }) {
-    match @cur {
-      Nil -> (),
-      Cons(item, rest) -> {
-        cur <- rest;
-        match item {
-          FlatEndpoint { method, segs, handler } -> {
-            let fp = formatFullPath(segs);
-            match insertSegments(@root, segs, method, handler, fp) {
-              Ok(nextRoot) -> root <- nextRoot,
-              Err(e) -> err <- Some(e),
-            }
-          },
-          FlatFallback { segs, handler } -> {
-            let fp = formatFullPath(segs);
-            match insertFallbackSegments(@root, segs, handler, fp) {
-              Ok(nextRoot) -> root <- nextRoot,
-              Err(e) -> err <- Some(e),
-            }
-          },
-        }
+  for (cur = flat, root = emptyRadixNode()) {
+    match cur {
+      Nil -> Ok(Router {
+        state: state,
+        root: root,
+        globalWrap: None,
+      }),
+      Cons(item, rest) -> match item {
+        FlatEndpoint { method, segs, handler } -> {
+          let fp = formatFullPath(segs);
+          match insertSegments(root, segs, method, handler, fp) {
+            Ok(nextRoot) -> continue(rest, nextRoot),
+            Err(e) -> Err(e),
+          }
+        },
+        FlatFallback { segs, handler } -> {
+          let fp = formatFullPath(segs);
+          match insertFallbackSegments(root, segs, handler, fp) {
+            Ok(nextRoot) -> continue(rest, nextRoot),
+            Err(e) -> Err(e),
+          }
+        },
       },
     }
-  };
-  match @err {
-    Some(e) -> Err(e),
-    None -> Ok(Router {
-      state: state,
-      root: @root,
-      globalWrap: None,
-    }),
   }
 }
 

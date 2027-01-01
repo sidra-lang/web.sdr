@@ -59,51 +59,46 @@ pub data EchoResp {
 } : FromJson, ToJson
 
 def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
-  let cap = cell 4096;
-  let buf = cell arrayNew(4096, 0);
-  let len = cell 0;
   let tmp = bytesZeroed(4096);
-  let done = cell false;
-  while (!@done) {
+  let (finalLen, src) = for (cap = 4096, buf = arrayNew(4096, 0), len = 0) {
     match tcpReadBytes(stream, tmp, 4096) {
-      Err(_) -> done <- true,
+      Err(_) -> (len, buf),
       Ok(n) ->
         if (n <= 0) {
-          done <- true
+          (len, buf)
         } else {
-          let need = @len + n;
-          if (need > @cap) {
-            let nc = cell @cap;
-            while (@nc < need) { nc <- @nc * 2 };
-            let nextArr = arrayNew(@nc, 0);
-            let oldArr = @buf;
-            let curLen = @len;
-            let k = cell 0;
-            while (@k < curLen) {
-              arraySet(nextArr, @k, arrayGet(oldArr, @k));
-              k <- @k + 1
+          let need = len + n;
+          let (nextCap, dst) = if (need > cap) {
+            let nc = for (c = cap) {
+              if (c < need) continue(c * 2) else c
             };
-            buf <- nextArr;
-            cap <- @nc
-          } else ();
-          let dst = @buf;
-          let base = @len;
-          let i = cell 0;
-          while (@i < n) {
-            arraySet(dst, base + @i, bytesGet(tmp, @i));
-            i <- @i + 1
+            let nextArr = arrayNew(nc, 0);
+            for (k = 0) {
+              if (k < len) {
+                arraySet(nextArr, k, arrayGet(buf, k));
+                continue(k + 1)
+              } else ()
+            };
+            (nc, nextArr)
+          } else {
+            (cap, buf)
           };
-          len <- base + n
+          for (i = 0) {
+            if (i < n) {
+              arraySet(dst, len + i, bytesGet(tmp, i));
+              continue(i + 1)
+            } else ()
+          };
+          continue(nextCap, dst, need)
         },
     }
   };
-  let finalLen = @len;
-  let src = @buf;
   let out = arrayNew(finalLen, 0);
-  let i = cell 0;
-  while (@i < finalLen) {
-    arraySet(out, @i, arrayGet(src, @i));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < finalLen) {
+      arraySet(out, i, arrayGet(src, i));
+      continue(i + 1)
+    } else ()
   };
   arrayFreeze(out)
 }
@@ -111,40 +106,44 @@ def readAllBytesFromStream(stream: TcpStream): ImmArray Int = {
 def immToStr(bs: ImmArray Int): String = {
   let n = immArrayLen(bs);
   let out = bytesNew();
-  let i = cell 0;
-  while (@i < n) {
-    bytesPushByte(out, immArrayGet(bs, @i) & 255);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      bytesPushByte(out, immArrayGet(bs, i) & 255);
+      continue(i + 1)
+    } else ()
   };
   stdBytesToString(out)
 }
 
 def immSliceToStr(bs: ImmArray Int, start: Int, endExcl: Int): String = {
   let out = bytesNew();
-  let i = cell start;
-  while (@i < endExcl) {
-    bytesPushByte(out, immArrayGet(bs, @i) & 255);
-    i <- @i + 1
+  for (i = start) {
+    if (i < endExcl) {
+      bytesPushByte(out, immArrayGet(bs, i) & 255);
+      continue(i + 1)
+    } else ()
   };
   stdBytesToString(out)
 }
 
 def findHeaderEndBytes(bs: ImmArray Int): Int = {
   let n = immArrayLen(bs);
-  let i = cell 0;
-  let found = cell -1;
-  while (@i + 3 < n && @found < 0) {
-    if (
-      immArrayGet(bs, @i) == 13
-      && immArrayGet(bs, @i + 1) == 10
-      && immArrayGet(bs, @i + 2) == 13
-      && immArrayGet(bs, @i + 3) == 10
-    ) {
-      found <- @i + 4
-    } else ();
-    i <- @i + 1
-  };
-  @found
+  for (i = 0) {
+    if (i + 3 < n) {
+      if (
+        immArrayGet(bs, i) == 13
+        && immArrayGet(bs, i + 1) == 10
+        && immArrayGet(bs, i + 2) == 13
+        && immArrayGet(bs, i + 3) == 10
+      ) {
+        i + 4
+      } else {
+        continue(i + 1)
+      }
+    } else {
+      -1
+    }
+  }
 }
 
 def sendRawOnce(port: Int, rawReq: String): ImmArray Int = {
@@ -165,74 +164,75 @@ def sendRawOnce(port: Int, rawReq: String): ImmArray Int = {
 def readOneHttpResponse(stream: TcpStream): String = {
   let out = bytesNew();
   let tmp = bytesZeroed(4096);
-  let done = cell false;
-  let accum = cell "";
-  while (!@done) {
-    let cur = @accum;
-    let he = findHeaderEnd(cur);
-    if (he >= 4) {
+  for (accum = "") {
+    let he = findHeaderEnd(accum);
+    let ready = if (he >= 4) {
       // Find Content-Length in headers (simple test helper)
-      let head = strSlice(cur, 0, he);
-      let bodyHave = strLen(cur) - he;
+      let head = strSlice(accum, 0, he);
+      let bodyHave = strLen(accum) - he;
       let clKey = "content-length: ";
       let n = strLen(head);
       let kLen = strLen(clKey);
-      let foundCl = cell -1;
-      let i = cell 0;
-      while (@i <= n - kLen && @foundCl < 0) {
-        if (strSlice(head, @i, @i + kLen) == clKey) {
-          let j = cell (@i + kLen);
-          let val = cell 0;
-          while (@j < n && strByteAt(head, @j) >= 48 && strByteAt(head, @j) <= 57) {
-            val <- @val * 10 + (strByteAt(head, @j) - 48);
-            j <- @j + 1
-          };
-          foundCl <- @val
-        } else ();
-        i <- @i + 1
+      let foundCl = for (i = 0) {
+        if (i <= n - kLen) {
+          if (strSlice(head, i, i + kLen) == clKey) {
+            for (j = i + kLen, val = 0) {
+              if (j < n && strByteAt(head, j) >= 48 && strByteAt(head, j) <= 57) {
+                continue(j + 1, val * 10 + (strByteAt(head, j) - 48))
+              } else {
+                val
+              }
+            }
+          } else {
+            continue(i + 1)
+          }
+        } else {
+          -1
+        }
       };
-      if (@foundCl >= 0 && bodyHave >= @foundCl) {
-        done <- true
-      } else if (@foundCl < 0) {
-        done <- true
-      } else ()
-    } else ();
-    if (!@done) {
+      (foundCl >= 0 && bodyHave >= foundCl) || foundCl < 0
+    } else {
+      false
+    };
+    if (ready) {
+      accum
+    } else {
       match tcpReadBytes(stream, tmp, 4096) {
-        Err(_) -> done <- true,
+        Err(_) -> accum,
         Ok(n) ->
           if (n <= 0) {
-            done <- true
+            accum
           } else {
-            let k = cell 0;
-            while (@k < n) {
-              bytesPushByte(out, bytesGet(tmp, @k));
-              k <- @k + 1
+            for (k = 0) {
+              if (k < n) {
+                bytesPushByte(out, bytesGet(tmp, k));
+                continue(k + 1)
+              } else ()
             };
-            accum <- stdBytesToString(out)
+            continue(stdBytesToString(out))
           },
       }
-    } else ()
-  };
-  @accum
+    }
+  }
 }
 
 def extractHeaderLineValue(rawResp: String, lowerKeyPrefix: String): String = {
   let n = strLen(rawResp);
   let pLen = strLen(lowerKeyPrefix);
-  let i = cell 0;
-  let res = cell "";
-  while (@i <= n - pLen && strLen(@res) == 0) {
-    if (strSlice(rawResp, @i, @i + pLen) == lowerKeyPrefix) {
-      let j = cell (@i + pLen);
-      while (@j < n && strByteAt(rawResp, @j) != 13 && strByteAt(rawResp, @j) != 10) {
-        j <- @j + 1
-      };
-      res <- strSlice(rawResp, @i + pLen, @j)
-    } else ();
-    i <- @i + 1
-  };
-  @res
+  for (i = 0) {
+    if (i <= n - pLen) {
+      if (strSlice(rawResp, i, i + pLen) == lowerKeyPrefix) {
+        let end = for (j = i + pLen) {
+          if (j < n && strByteAt(rawResp, j) != 13 && strByteAt(rawResp, j) != 10) continue(j + 1) else j
+        };
+        strSlice(rawResp, i + pLen, end)
+      } else {
+        continue(i + 1)
+      }
+    } else {
+      ""
+    }
+  }
 }
 
 def sendRawBytesOnce(port: Int, rawBytes: ImmArray Int): ImmArray Int = {
@@ -243,10 +243,11 @@ def sendRawBytesOnce(port: Int, rawBytes: ImmArray Int): ImmArray Int = {
   let _ = tcpSetReadTimeout(s, 3000);
   let n = immArrayLen(rawBytes);
   let p = bytesZeroed(n);
-  let i = cell 0;
-  while (@i < n) {
-    bytesSet(p, @i, immArrayGet(rawBytes, @i) & 255);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      bytesSet(p, i, immArrayGet(rawBytes, i) & 255);
+      continue(i + 1)
+    } else ()
   };
   match tcpWriteBytes(s, p, n) {
     Ok(_) -> (),
@@ -282,21 +283,21 @@ def wsWriteRawClientFrame(
     bytesSet(p, 4, m2);
     bytesSet(p, 5, m3)
   } else ();
-  let i = cell 0;
-  while (@i < plen) {
-    let idx = @i;
-    let raw = strByteAt(payload, idx) & 255;
-    let outB = if (masked) {
-      let mk = if ((idx & 3) == 0) m0
-        else if ((idx & 3) == 1) m1
-        else if ((idx & 3) == 2) m2
-        else m3;
-      raw ^ mk
-    } else {
-      raw
-    };
-    bytesSet(p, hdrLen + idx, outB);
-    i <- idx + 1
+  for (i = 0) {
+    if (i < plen) {
+      let raw = strByteAt(payload, i) & 255;
+      let outB = if (masked) {
+        let mk = if ((i & 3) == 0) m0
+          else if ((i & 3) == 1) m1
+          else if ((i & 3) == 2) m2
+          else m3;
+        raw ^ mk
+      } else {
+        raw
+      };
+      bytesSet(p, hdrLen + i, outB);
+      continue(i + 1)
+    } else ()
   };
   match tcpWriteBytes(stream, p, total) {
     Ok(_) -> (),
@@ -306,39 +307,38 @@ def wsWriteRawClientFrame(
 
 def wsReadServerFrameSimple(stream: TcpStream): (Int, String) = {
   let one = bytesZeroed(1);
-  let b0Cell = cell 0;
-  let b1Cell = cell 0;
-  let got = cell 0;
-  while (@got < 2) {
-    match tcpReadBytes(stream, one, 1) {
-      Ok(n) if (n == 1) -> {
-        if (@got == 0) b0Cell <- bytesGet(one, 0)
-        else b1Cell <- bytesGet(one, 0);
-        got <- @got + 1
-      },
-      _ -> panic("EOF reading ws server frame header"),
+  let (b0, b1) = for (got = 0, c0 = 0, c1 = 0) {
+    if (got < 2) {
+      match tcpReadBytes(stream, one, 1) {
+        Ok(n) if (n == 1) ->
+          if (got == 0) continue(1, bytesGet(one, 0), c1)
+          else continue(2, c0, bytesGet(one, 0)),
+        _ -> panic("EOF reading ws server frame header"),
+      }
+    } else {
+      (c0, c1)
     }
   };
-  let b0 = @b0Cell;
-  let b1 = @b1Cell;
   let opcode = b0 & 15;
   let plen = b1 & 127;
   let out = bytesNew();
-  let rem = cell plen;
   let tmp = bytesZeroed(256);
-  while (@rem > 0) {
-    let want = if (@rem > 256) 256 else @rem;
-    match tcpReadBytes(stream, tmp, want) {
-      Ok(n) if (n > 0) -> {
-        let i = cell 0;
-        while (@i < n) {
-          bytesPushByte(out, bytesGet(tmp, @i));
-          i <- @i + 1
-        };
-        rem <- @rem - n
-      },
-      _ -> panic("EOF reading ws server frame payload"),
-    }
+  for (rem = plen) {
+    if (rem > 0) {
+      let want = if (rem > 256) 256 else rem;
+      match tcpReadBytes(stream, tmp, want) {
+        Ok(n) if (n > 0) -> {
+          for (i = 0) {
+            if (i < n) {
+              bytesPushByte(out, bytesGet(tmp, i));
+              continue(i + 1)
+            } else ()
+          };
+          continue(rem - n)
+        },
+        _ -> panic("EOF reading ws server frame payload"),
+      }
+    } else ()
   };
   (opcode, stdBytesToString(out))
 }
@@ -368,21 +368,21 @@ def wsWriteRawClientBytesFrame(
     bytesSet(p, 4, m2);
     bytesSet(p, 5, m3)
   } else ();
-  let i = cell 0;
-  while (@i < plen) {
-    let idx = @i;
-    let raw = immArrayGet(payload, idx) & 255;
-    let outB = if (masked) {
-      let mk = if ((idx & 3) == 0) m0
-        else if ((idx & 3) == 1) m1
-        else if ((idx & 3) == 2) m2
-        else m3;
-      raw ^ mk
-    } else {
-      raw
-    };
-    bytesSet(p, hdrLen + idx, outB);
-    i <- idx + 1
+  for (i = 0) {
+    if (i < plen) {
+      let raw = immArrayGet(payload, i) & 255;
+      let outB = if (masked) {
+        let mk = if ((i & 3) == 0) m0
+          else if ((i & 3) == 1) m1
+          else if ((i & 3) == 2) m2
+          else m3;
+        raw ^ mk
+      } else {
+        raw
+      };
+      bytesSet(p, hdrLen + i, outB);
+      continue(i + 1)
+    } else ()
   };
   match tcpWriteBytes(stream, p, total) {
     Ok(_) -> (),
@@ -392,64 +392,57 @@ def wsWriteRawClientBytesFrame(
 
 def wsReadServerFrameBytes(stream: TcpStream): (Int, ImmArray Int) = {
   let one = bytesZeroed(1);
-  let b0Cell = cell 0;
-  let b1Cell = cell 0;
-  let got = cell 0;
-  while (@got < 2) {
-    match tcpReadBytes(stream, one, 1) {
-      Ok(n) if (n == 1) -> {
-        if (@got == 0) b0Cell <- bytesGet(one, 0)
-        else b1Cell <- bytesGet(one, 0);
-        got <- @got + 1
-      },
-      _ -> panic("EOF reading ws server frame header"),
+  let (b0, b1) = for (got = 0, c0 = 0, c1 = 0) {
+    if (got < 2) {
+      match tcpReadBytes(stream, one, 1) {
+        Ok(n) if (n == 1) ->
+          if (got == 0) continue(1, bytesGet(one, 0), c1)
+          else continue(2, c0, bytesGet(one, 0)),
+        _ -> panic("EOF reading ws server frame header"),
+      }
+    } else {
+      (c0, c1)
     }
   };
-  let opcode = @b0Cell & 15;
-  let plen = @b1Cell & 127;
+  let opcode = b0 & 15;
+  let plen = b1 & 127;
   let out = arrayNew(plen, 0);
-  let pos = cell 0;
   let tmp = bytesZeroed(256);
-  while (@pos < plen) {
-    let rem = plen - @pos;
-    let want = if (rem > 256) 256 else rem;
-    match tcpReadBytes(stream, tmp, want) {
-      Ok(n) if (n > 0) -> {
-        let i = cell 0;
-        while (@i < n) {
-          arraySet(out, @pos, bytesGet(tmp, @i));
-          pos <- @pos + 1;
-          i <- @i + 1
-        }
-      },
-      _ -> panic("EOF reading ws server frame bytes payload"),
-    }
+  for (pos = 0) {
+    if (pos < plen) {
+      let rem = plen - pos;
+      let want = if (rem > 256) 256 else rem;
+      match tcpReadBytes(stream, tmp, want) {
+        Ok(n) if (n > 0) -> {
+          for (i = 0) {
+            if (i < n) {
+              arraySet(out, pos + i, bytesGet(tmp, i));
+              continue(i + 1)
+            } else ()
+          };
+          continue(pos + n)
+        },
+        _ -> panic("EOF reading ws server frame bytes payload"),
+      }
+    } else ()
   };
   (opcode, arrayFreeze(out))
 }
 
 def makeImmBytes(vals: List Int): ImmArray Int = {
-  let n = cell 0;
-  let c0 = cell vals;
-  while (match @c0 { Nil -> false, Cons(_, _) -> true }) {
-    match @c0 {
-      Nil -> (),
-      Cons(_, r) -> {
-        n <- @n + 1;
-        c0 <- r
-      },
+  let n = for (c0 = vals, cnt = 0) {
+    match c0 {
+      Nil -> cnt,
+      Cons(_, r) -> continue(r, cnt + 1),
     }
   };
-  let arr = arrayNew(@n, 0);
-  let c1 = cell vals;
-  let idx = cell 0;
-  while (match @c1 { Nil -> false, Cons(_, _) -> true }) {
-    match @c1 {
+  let arr = arrayNew(n, 0);
+  for (c1 = vals, idx = 0) {
+    match c1 {
       Nil -> (),
       Cons(v, r) -> {
-        arraySet(arr, @idx, v & 255);
-        idx <- @idx + 1;
-        c1 <- r
+        arraySet(arr, idx, v & 255);
+        continue(r, idx + 1)
       },
     }
   };
@@ -488,10 +481,11 @@ def testFullServer(): Void = {
     Err(e) -> panic("writeFile big failed: " + e),
   };
   let k1Buf = bytesNew();
-  let k1i = cell 0;
-  while (@k1i < 1024) {
-    bytesPushByte(k1Buf, 65 + (@k1i % 26));
-    k1i <- @k1i + 1
+  for (k1i = 0) {
+    if (k1i < 1024) {
+      bytesPushByte(k1Buf, 65 + (k1i % 26));
+      continue(k1i + 1)
+    } else ()
   };
   match writeFile(tmpDir + "/k1.txt", stdBytesToString(k1Buf)) {
     Ok(_) -> (),
@@ -568,18 +562,19 @@ def testFullServer(): Void = {
     staticDirRoute("/static", tmpDir),
     staticDirRoute("/:tenant/assets", tmpDir),
     staticDirRoute("/fp/:filepath/collision", tmpDir),
-    get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
-      let running = cell true;
-      while (@running) {
+    get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) ->
+      for () {
         match conn.recv() {
           Ok(WsFrameText { text, rawBytes }) -> {
-            let hasNul = cell false;
-            let ni = cell 0;
-            while (@ni < immArrayLen(rawBytes)) {
-              if (immArrayGet(rawBytes, @ni) == 0) hasNul <- true else ();
-              ni <- @ni + 1
+            let rn = immArrayLen(rawBytes);
+            let hasNul = for (ni = 0) {
+              if (ni < rn) {
+                if (immArrayGet(rawBytes, ni) == 0) true else continue(ni + 1)
+              } else {
+                false
+              }
             };
-            if (@hasNul) {
+            if (hasNul) {
               // Embedded U+0000 present: echo exact raw UTF-8 bytes losslessly!
               let _ = conn.sendTextBytes(rawBytes);
               ()
@@ -598,24 +593,25 @@ def testFullServer(): Void = {
             } else {
               let _ = conn.sendText("ws-echo:" + text);
               ()
-            }
+            };
+            continue()
           },
           Ok(WsFrameBinary(bs)) -> {
             let _ = conn.sendBinary(bs);
-            ()
+            continue()
           },
           Ok(WsFramePing(p)) -> {
             let _ = conn.sendPong(p);
-            ()
+            continue()
           },
           Ok(WsFrameClose { code, reason: _, reasonBytes }) -> {
             let _ = conn.sendCloseBytes(code, reasonBytes);
-            running <- false
+            ()
           },
-          _ -> running <- false,
+          _ -> (),
         }
       }
-    })),
+    )),
   ]) {
     Ok(r) -> r,
     Err(e) -> panic("buildRouter failed: " + e),
@@ -699,10 +695,11 @@ def testFullServer(): Void = {
   assertTrue("srv_gz_head_end", bodyOff >= 4);
   let gzBodyLen = immArrayLen(gzRespBytes) - bodyOff;
   let gzSliceMut = arrayNew(gzBodyLen, 0);
-  let gi = cell 0;
-  while (@gi < gzBodyLen) {
-    arraySet(gzSliceMut, @gi, immArrayGet(gzRespBytes, bodyOff + @gi));
-    gi <- @gi + 1
+  for (gi = 0) {
+    if (gi < gzBodyLen) {
+      arraySet(gzSliceMut, gi, immArrayGet(gzRespBytes, bodyOff + gi));
+      continue(gi + 1)
+    } else ()
   };
   let gzSlice = arrayFreeze(gzSliceMut);
   match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
@@ -785,16 +782,18 @@ def testFullServer(): Void = {
   let nulSuffix = "b\r\nConnection: close\r\n\r\n";
   let nulLen = strLen(nulPrefix) + 1 + strLen(nulSuffix);
   let nulArr = arrayNew(nulLen, 0);
-  let ni = cell 0;
-  while (@ni < strLen(nulPrefix)) {
-    arraySet(nulArr, @ni, strByteAt(nulPrefix, @ni));
-    ni <- @ni + 1
+  for (ni = 0) {
+    if (ni < strLen(nulPrefix)) {
+      arraySet(nulArr, ni, strByteAt(nulPrefix, ni));
+      continue(ni + 1)
+    } else ()
   };
   arraySet(nulArr, strLen(nulPrefix), 0);
-  let nj = cell 0;
-  while (@nj < strLen(nulSuffix)) {
-    arraySet(nulArr, strLen(nulPrefix) + 1 + @nj, strByteAt(nulSuffix, @nj));
-    nj <- @nj + 1
+  for (nj = 0) {
+    if (nj < strLen(nulSuffix)) {
+      arraySet(nulArr, strLen(nulPrefix) + 1 + nj, strByteAt(nulSuffix, nj));
+      continue(nj + 1)
+    } else ()
   };
   let nulResp = immToStr(sendRawBytesOnce(port, arrayFreeze(nulArr)));
   assertTrue("raw_nul_hdr_400", strContains(nulResp, "HTTP/1.1 400 Bad Request"));
@@ -804,10 +803,11 @@ def testFullServer(): Void = {
     let head = "POST " + target + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\nConnection: close\r\n\r\n";
     let hn = strLen(head);
     let arr = arrayNew(hn + 3, 0);
-    let k = cell 0;
-    while (@k < hn) {
-      arraySet(arr, @k, strByteAt(head, @k));
-      k <- @k + 1
+    for (k = 0) {
+      if (k < hn) {
+        arraySet(arr, k, strByteAt(head, k));
+        continue(k + 1)
+      } else ()
     };
     arraySet(arr, hn, 65);
     arraySet(arr, hn + 1, 0);
@@ -1152,12 +1152,13 @@ def testFullServer(): Void = {
 
   // UTF-8 char-boundary truncation of multi-byte Close reason (3-byte Chinese chars never split)
   let cnBuf = bytesNew();
-  let ci = cell 0;
-  while (@ci < 50) {
-    bytesPushByte(cnBuf, 0xE4);
-    bytesPushByte(cnBuf, 0xBD);
-    bytesPushByte(cnBuf, 0xA0);
-    ci <- @ci + 1
+  for (ci = 0) {
+    if (ci < 50) {
+      bytesPushByte(cnBuf, 0xE4);
+      bytesPushByte(cnBuf, 0xBD);
+      bytesPushByte(cnBuf, 0xA0);
+      continue(ci + 1)
+    } else ()
   };
   let cnBytes = stringToImmBytes(stdBytesToString(cnBuf));
   let trunc122 = utf8TruncateBytes(cnBytes, 122);
@@ -1168,26 +1169,29 @@ def testFullServer(): Void = {
   let headNulPrefix = "HEAD /ping HTTP/1.1\r\nHost: a";
   let headNulSuffix = "b\r\nConnection: close\r\n\r\n";
   let hnArr = arrayNew(strLen(headNulPrefix) + 1 + strLen(headNulSuffix), 0);
-  let hi0 = cell 0;
-  while (@hi0 < strLen(headNulPrefix)) {
-    arraySet(hnArr, @hi0, strByteAt(headNulPrefix, @hi0));
-    hi0 <- @hi0 + 1
+  for (hi0 = 0) {
+    if (hi0 < strLen(headNulPrefix)) {
+      arraySet(hnArr, hi0, strByteAt(headNulPrefix, hi0));
+      continue(hi0 + 1)
+    } else ()
   };
   arraySet(hnArr, strLen(headNulPrefix), 0);
-  let hi1 = cell 0;
-  while (@hi1 < strLen(headNulSuffix)) {
-    arraySet(hnArr, strLen(headNulPrefix) + 1 + @hi1, strByteAt(headNulSuffix, @hi1));
-    hi1 <- @hi1 + 1
+  for (hi1 = 0) {
+    if (hi1 < strLen(headNulSuffix)) {
+      arraySet(hnArr, strLen(headNulPrefix) + 1 + hi1, strByteAt(headNulSuffix, hi1));
+      continue(hi1 + 1)
+    } else ()
   };
   let headNulResp = immToStr(sendRawBytesOnce(port, arrayFreeze(hnArr)));
   assertTrue("head_read_nul_400", strContains(headNulResp, "HTTP/1.1 400 Bad Request"));
   assertEq("head_read_nul_empty_body", strSlice(headNulResp, findHeaderEnd(headNulResp), strLen(headNulResp)), "");
 
   let bigHdrBuf = bytesNew();
-  let bhi = cell 0;
-  while (@bhi < 20000) {
-    bytesPushByte(bigHdrBuf, 97);
-    bhi <- @bhi + 1
+  for (bhi = 0) {
+    if (bhi < 20000) {
+      bytesPushByte(bigHdrBuf, 97);
+      continue(bhi + 1)
+    } else ()
   };
   let head431Resp = immToStr(sendRawOnce(
     port,
@@ -1518,8 +1522,11 @@ def testMaxReqAndBoundedShutdown(): Void = {
     ()
   });
   let waitStart = monotonicMs();
-  while (atomicLoad(inHandler) == 0 && monotonicMs() - waitStart < 1000) {
-    sleepMs(2)
+  for () {
+    if (atomicLoad(inHandler) == 0 && monotonicMs() - waitStart < 1000) {
+      sleepMs(2);
+      continue()
+    } else ()
   };
   assertTrue("slow_handler_entered", atomicLoad(inHandler) == 1);
   let t0 = monotonicMs();
@@ -1534,14 +1541,20 @@ def testMaxReqAndBoundedShutdown(): Void = {
   assertTrue("bounded_shutdown_idempotent_fast", monotonicMs() - tRepeat < 25);
   // Verify unified background reaper completes actorStop(acceptActor) after handler wakes
   let reapWaitStart = monotonicMs();
-  let reaped = cell false;
-  while (!@reaped && monotonicMs() - reapWaitStart < 1000) {
-    match chanTryRecv(srv.reapDoneChan) {
-      Some(_) -> reaped <- true,
-      None -> sleepMs(5),
+  let reaped = for () {
+    if (monotonicMs() - reapWaitStart < 1000) {
+      match chanTryRecv(srv.reapDoneChan) {
+        Some(_) -> true,
+        None -> {
+          sleepMs(5);
+          continue()
+        },
+      }
+    } else {
+      false
     }
   };
-  assertTrue("unified_reaper_stopped_accept_actor", @reaped);
+  assertTrue("unified_reaper_stopped_accept_actor", reaped);
   assertTrue("cancelled_handler_skipped_write", atomicLoad(clientSawDone) == 0)
 }
 
@@ -1582,12 +1595,13 @@ def testStaticGzSidecar(): Void = {
   let gzBytes = match gzipCompressLevel(bytesFromString(rawJs), 9) {
     Ok(CompMkBytes(arr, n)) -> {
       let out = arrayNew(n, 0);
-      let i = cell 0;
-      while (@i < n) {
-        let b = immArrayGet(arr, @i) & 255;
-        arraySet(out, @i, b);
-        bytesPushByte(gzBuf, b);
-        i <- @i + 1
+      for (i = 0) {
+        if (i < n) {
+          let b = immArrayGet(arr, i) & 255;
+          arraySet(out, i, b);
+          bytesPushByte(gzBuf, b);
+          continue(i + 1)
+        } else ()
       };
       arrayFreeze(out)
     },
@@ -1619,10 +1633,11 @@ def testStaticGzSidecar(): Void = {
   let gzBodyLen = immArrayLen(gzRaw) - gzHdrEnd;
   assertTrue("sidecar_exact_len", gzBodyLen == immArrayLen(gzBytes));
   let gzSliceMut = arrayNew(gzBodyLen, 0);
-  let gi = cell 0;
-  while (@gi < gzBodyLen) {
-    arraySet(gzSliceMut, @gi, immArrayGet(gzRaw, gzHdrEnd + @gi));
-    gi <- @gi + 1
+  for (gi = 0) {
+    if (gi < gzBodyLen) {
+      arraySet(gzSliceMut, gi, immArrayGet(gzRaw, gzHdrEnd + gi));
+      continue(gi + 1)
+    } else ()
   };
   let gzSlice = arrayFreeze(gzSliceMut);
   match gzipDecompress(CompMkBytes(gzSlice, gzBodyLen)) {
@@ -1664,8 +1679,11 @@ def testElasticConnsNoSseStarvation(): Void = {
           sentFirst <- true;
           Some(sseEvent("init", "ready"))
         } else {
-          while (atomicLoad(releaseSse) == 0) {
-            sleepMs(10)
+          for () {
+            if (atomicLoad(releaseSse) == 0) {
+              sleepMs(10);
+              continue()
+            } else ()
           };
           None
         }
@@ -1697,37 +1715,42 @@ def testElasticConnsNoSseStarvation(): Void = {
   let port = runningServerPort(srv);
 
   // Hold 4 long-lived SSE streams + 4 idle keep-alive sockets simultaneously (8 > ioWorkers=2).
-  let sseConns: Cell (List TcpStream) = cell Nil;
-  let i = cell 0;
-  while (@i < 4) {
-    let s = match tcpConnect("127.0.0.1", port) {
-      Ok(c) -> c,
-      Err(e) -> panic("sse connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(s, 2000);
-    let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
-    sseConns <- Cons(s, @sseConns);
-    i <- @i + 1
+  let sseConns = for (i = 0, acc: List TcpStream = Nil) {
+    if (i < 4) {
+      let s = match tcpConnect("127.0.0.1", port) {
+        Ok(c) -> c,
+        Err(e) -> panic("sse connect failed: " + e),
+      };
+      let _ = tcpSetReadTimeout(s, 2000);
+      let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
+      continue(i + 1, Cons(s, acc))
+    } else {
+      acc
+    }
   };
   let waitStart = monotonicMs();
-  while (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000) {
-    sleepMs(5)
+  for () {
+    if (atomicLoad(activeSse) < 4 && monotonicMs() - waitStart < 2000) {
+      sleepMs(5);
+      continue()
+    } else ()
   };
   assertTrue("elastic_4_sse_active", atomicLoad(activeSse) == 4);
 
-  let kaConns: Cell (List TcpStream) = cell Nil;
-  let j = cell 0;
-  while (@j < 4) {
-    let k = match tcpConnect("127.0.0.1", port) {
-      Ok(c) -> c,
-      Err(e) -> panic("ka connect failed: " + e),
-    };
-    let _ = tcpSetReadTimeout(k, 2000);
-    let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-    let rka = readOneHttpResponse(k);
-    assertTrue("elastic_ka_ok", strContains(rka, "fast-ok"));
-    kaConns <- Cons(k, @kaConns);
-    j <- @j + 1
+  let kaConns = for (j = 0, acc: List TcpStream = Nil) {
+    if (j < 4) {
+      let k = match tcpConnect("127.0.0.1", port) {
+        Ok(c) -> c,
+        Err(e) -> panic("ka connect failed: " + e),
+      };
+      let _ = tcpSetReadTimeout(k, 2000);
+      let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+      let rka = readOneHttpResponse(k);
+      assertTrue("elastic_ka_ok", strContains(rka, "fast-ok"));
+      continue(j + 1, Cons(k, acc))
+    } else {
+      acc
+    }
   };
 
   // With 8 blocking connections active (4x legacy ioWorkers=2), connection #9 must respond immediately.
@@ -1739,23 +1762,21 @@ def testElasticConnsNoSseStarvation(): Void = {
 
   // Release SSE and close client sockets cleanly.
   atomicStore(releaseSse, 1);
-  let cs = cell @sseConns;
-  while (match @cs { Nil -> false, Cons(_, _) -> true }) {
-    match @cs {
+  for (cs = sseConns) {
+    match cs {
       Nil -> (),
       Cons(s, rest) -> {
         tcpClose(s);
-        cs <- rest
+        continue(rest)
       },
     }
   };
-  let ks = cell @kaConns;
-  while (match @ks { Nil -> false, Cons(_, _) -> true }) {
-    match @ks {
+  for (ks = kaConns) {
+    match ks {
       Nil -> (),
       Cons(k, rest) -> {
         tcpClose(k);
-        ks <- rest
+        continue(rest)
       },
     }
   };
@@ -1784,8 +1805,11 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
           stage <- 1;
           Some(sseEvent("init", "ready"))
         } else if (@stage == 1) {
-          while (atomicLoad(releaseSse) == 0) {
-            sleepMs(10)
+          for () {
+            if (atomicLoad(releaseSse) == 0) {
+              sleepMs(10);
+              continue()
+            } else ()
           };
           stage <- 2;
           Some(sseEvent("done", "bye"))
@@ -1796,18 +1820,17 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
     }),
     get("/ws", (parts: RequestParts) -> wsUpgrade(parts, (conn: UpgradeConn) -> {
       let _ = atomicAdd(activeWs, 1);
-      let running = cell true;
-      while (@running) {
+      for () {
         match conn.recv() {
           Ok(WsFrameText { text, rawBytes: _ }) -> {
             let _ = conn.sendText("echo:" + text);
-            ()
+            continue()
           },
           Ok(WsFrameClose { code, reason, reasonBytes: _ }) -> {
             let _ = conn.sendClose(code, reason);
-            running <- false
+            ()
           },
-          _ -> running <- false,
+          _ -> (),
         }
       }
     })),
@@ -1838,65 +1861,74 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
 
   // 1. Open 24 concurrent SSE streams
   let sseCount = 24;
-  let sseOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
-  let si = cell 0;
-  while (@si < sseCount) {
-    let f = fiberSpawn(() -> {
-      let s = match tcpConnect("127.0.0.1", port) {
-        Ok(c) -> c,
-        Err(e) -> panic("fiber sse connect failed: " + e),
-      };
-      let _ = tcpSetReadTimeout(s, 5000);
-      let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
-      s
-    });
-    sseOpeners <- Cons(f, @sseOpeners);
-    si <- @si + 1
+  let sseOpeners = for (si = 0, acc: List (Fiber TcpStream) = Nil) {
+    if (si < sseCount) {
+      let f = fiberSpawn(() -> {
+        let s = match tcpConnect("127.0.0.1", port) {
+          Ok(c) -> c,
+          Err(e) -> panic("fiber sse connect failed: " + e),
+        };
+        let _ = tcpSetReadTimeout(s, 5000);
+        let _ = tcpWrite(s, "GET /sse HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        s
+      });
+      continue(si + 1, Cons(f, acc))
+    } else {
+      acc
+    }
   };
-  let sseConns = fiberWaitAll(@sseOpeners);
+  let sseConns = fiberWaitAll(sseOpeners);
   let sseWait0 = monotonicMs();
-  while (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000) {
-    sleepMs(5)
+  for () {
+    if (atomicLoad(activeSse) < sseCount && monotonicMs() - sseWait0 < 4000) {
+      sleepMs(5);
+      continue()
+    } else ()
   };
   assertTrue("fiber_24_sse_active", atomicLoad(activeSse) == sseCount);
 
   // 2. Open 24 concurrent Keep-Alive connections and issue request #1 on each
   let kaCount = 24;
-  let kaOpeners: Cell (List (Fiber TcpStream)) = cell Nil;
-  let ki = cell 0;
-  while (@ki < kaCount) {
-    let f = fiberSpawn(() -> {
-      let k = match tcpConnect("127.0.0.1", port) {
-        Ok(c) -> c,
-        Err(e) -> panic("fiber ka connect failed: " + e),
-      };
-      let _ = tcpSetReadTimeout(k, 5000);
-      let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
-      let r1 = readOneHttpResponse(k);
-      assertTrue("fiber_ka_req1_ok", strContains(r1, "fiber-fast-ok"));
-      k
-    });
-    kaOpeners <- Cons(f, @kaOpeners);
-    ki <- @ki + 1
+  let kaOpeners = for (ki = 0, acc: List (Fiber TcpStream) = Nil) {
+    if (ki < kaCount) {
+      let f = fiberSpawn(() -> {
+        let k = match tcpConnect("127.0.0.1", port) {
+          Ok(c) -> c,
+          Err(e) -> panic("fiber ka connect failed: " + e),
+        };
+        let _ = tcpSetReadTimeout(k, 5000);
+        let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
+        let r1 = readOneHttpResponse(k);
+        assertTrue("fiber_ka_req1_ok", strContains(r1, "fiber-fast-ok"));
+        k
+      });
+      continue(ki + 1, Cons(f, acc))
+    } else {
+      acc
+    }
   };
-  let kaConns = fiberWaitAll(@kaOpeners);
+  let kaConns = fiberWaitAll(kaOpeners);
 
   // 3. Open 24 concurrent WebSocket connections
   let wsCount = 24;
-  let wsOpeners: Cell (List (Fiber (net.ws.WsConn TcpStream))) = cell Nil;
-  let wi = cell 0;
-  while (@wi < wsCount) {
-    let f = fiberSpawn(() -> match wsConnect("127.0.0.1", port, "/ws") {
-      Ok(c) -> c,
-      Err(e) -> panic("fiber wsConnect failed: " + e),
-    });
-    wsOpeners <- Cons(f, @wsOpeners);
-    wi <- @wi + 1
+  let wsOpeners = for (wi = 0, acc: List (Fiber (net.ws.WsConn TcpStream)) = Nil) {
+    if (wi < wsCount) {
+      let f = fiberSpawn(() -> match wsConnect("127.0.0.1", port, "/ws") {
+        Ok(c) -> c,
+        Err(e) -> panic("fiber wsConnect failed: " + e),
+      });
+      continue(wi + 1, Cons(f, acc))
+    } else {
+      acc
+    }
   };
-  let wsConns = fiberWaitAll(@wsOpeners);
+  let wsConns = fiberWaitAll(wsOpeners);
   let wsWait0 = monotonicMs();
-  while (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000) {
-    sleepMs(5)
+  for () {
+    if (atomicLoad(activeWs) < wsCount && monotonicMs() - wsWait0 < 4000) {
+      sleepMs(5);
+      continue()
+    } else ()
   };
   assertTrue("fiber_24_ws_active", atomicLoad(activeWs) == wsCount);
 
@@ -1906,71 +1938,61 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
 
   let burstCount = 24;
   let tBurst0 = monotonicMs();
-  let burstFibers: Cell (List (Fiber Bool)) = cell Nil;
-  let bi = cell 0;
-  while (@bi < burstCount) {
-    let f = fiberSpawn(() -> {
-      let resp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
-      strContains(resp, "HTTP/1.1 200 OK") && strContains(resp, "fiber-fast-ok")
-    });
-    burstFibers <- Cons(f, @burstFibers);
-    bi <- @bi + 1
+  let burstFibers = for (bi = 0, acc: List (Fiber Bool) = Nil) {
+    if (bi < burstCount) {
+      let f = fiberSpawn(() -> {
+        let resp = immToStr(sendRawOnce(port, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"));
+        strContains(resp, "HTTP/1.1 200 OK") && strContains(resp, "fiber-fast-ok")
+      });
+      continue(bi + 1, Cons(f, acc))
+    } else {
+      acc
+    }
   };
-  let burstOk = fiberWaitAll(@burstFibers);
+  let burstOk = fiberWaitAll(burstFibers);
   let burstDt = monotonicMs() - tBurst0;
-  let bCur = cell burstOk;
-  while (match @bCur { Nil -> false, Cons(_, _) -> true }) {
-    match @bCur {
+  for (bCur = burstOk) {
+    match bCur {
       Nil -> (),
       Cons(ok, rest) -> {
         assertTrue("fiber_burst_ok", ok);
-        bCur <- rest
+        continue(rest)
       },
     }
   };
   assertTrue("fiber_burst_no_starvation", burstDt < 3000);
 
   // 5. Issue Keep-Alive request #2 on all 32 persistent connections concurrently, then close
-  let ka2Fibers: Cell (List (Fiber Bool)) = cell Nil;
-  let kCur = cell kaConns;
-  while (match @kCur { Nil -> false, Cons(_, _) -> true }) {
-    match @kCur {
-      Nil -> (),
+  let ka2Fibers = for (kCur = kaConns, acc: List (Fiber Bool) = Nil) {
+    match kCur {
+      Nil -> acc,
       Cons(k, rest) -> {
-        kCur <- rest;
         let f = fiberSpawn(() -> {
           let _ = tcpWrite(k, "GET /fast HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
           let r2 = immToStr(readAllBytesFromStream(k));
           tcpClose(k);
           strContains(r2, "fiber-fast-ok")
         });
-        ka2Fibers <- Cons(f, @ka2Fibers)
+        continue(rest, Cons(f, acc))
       },
     }
   };
-  let ka2Res = fiberWaitAll(@ka2Fibers);
-  let k2Cur = cell ka2Res;
-  while (match @k2Cur { Nil -> false, Cons(_, _) -> true }) {
-    match @k2Cur {
+  let ka2Res = fiberWaitAll(ka2Fibers);
+  for (k2Cur = ka2Res) {
+    match k2Cur {
       Nil -> (),
       Cons(ok, rest) -> {
         assertTrue("fiber_ka_req2_ok", ok);
-        k2Cur <- rest
+        continue(rest)
       },
     }
   };
 
   // 6. Verify all 32 WebSockets survived > readTimeoutMs idle and echo concurrently
-  let wsCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
-  let wCur = cell wsConns;
-  let wIdx = cell 0;
-  while (match @wCur { Nil -> false, Cons(_, _) -> true }) {
-    match @wCur {
-      Nil -> (),
+  let wsCheckFibers = for (wCur = wsConns, id = 0, acc: List (Fiber Bool) = Nil) {
+    match wCur {
+      Nil -> acc,
       Cons(ws, rest) -> {
-        let id = @wIdx;
-        wCur <- rest;
-        wIdx <- id + 1;
         let f = fiberSpawn(() -> {
           let msg = "ws-fiber-" + intToStr(id);
           let ok = match wsSendTextMasked(ws, msg) {
@@ -1984,48 +2006,43 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
           wsClose(ws);
           ok
         });
-        wsCheckFibers <- Cons(f, @wsCheckFibers)
+        continue(rest, id + 1, Cons(f, acc))
       },
     }
   };
-  let wsRes = fiberWaitAll(@wsCheckFibers);
-  let wrCur = cell wsRes;
-  while (match @wrCur { Nil -> false, Cons(_, _) -> true }) {
-    match @wrCur {
+  let wsRes = fiberWaitAll(wsCheckFibers);
+  for (wrCur = wsRes) {
+    match wrCur {
       Nil -> (),
       Cons(ok, rest) -> {
         assertTrue("fiber_ws_echo_after_idle", ok);
-        wrCur <- rest
+        continue(rest)
       },
     }
   };
 
   // 7. Release all 32 SSE streams, read final event, and verify ShutdownClean
   atomicStore(releaseSse, 1);
-  let sseCheckFibers: Cell (List (Fiber Bool)) = cell Nil;
-  let sCur = cell sseConns;
-  while (match @sCur { Nil -> false, Cons(_, _) -> true }) {
-    match @sCur {
-      Nil -> (),
+  let sseCheckFibers = for (sCur = sseConns, acc: List (Fiber Bool) = Nil) {
+    match sCur {
+      Nil -> acc,
       Cons(s, rest) -> {
-        sCur <- rest;
         let f = fiberSpawn(() -> {
           let body = immToStr(readAllBytesFromStream(s));
           tcpClose(s);
           strContains(body, "event: init") && strContains(body, "event: done")
         });
-        sseCheckFibers <- Cons(f, @sseCheckFibers)
+        continue(rest, Cons(f, acc))
       },
     }
   };
-  let sseRes = fiberWaitAll(@sseCheckFibers);
-  let srCur = cell sseRes;
-  while (match @srCur { Nil -> false, Cons(_, _) -> true }) {
-    match @srCur {
+  let sseRes = fiberWaitAll(sseCheckFibers);
+  for (srCur = sseRes) {
+    match srCur {
       Nil -> (),
       Cons(ok, rest) -> {
         assertTrue("fiber_sse_complete", ok);
-        srCur <- rest
+        continue(rest)
       },
     }
   };
@@ -2068,14 +2085,20 @@ def testFiberHighConcurrencyAndCancellation(): Void = {
   );
   assertTrue("fiber_ws_cancel_bounded_deadline", shutDt < 250);
   let reapWait0 = monotonicMs();
-  let reaped = cell false;
-  while (!@reaped && monotonicMs() - reapWait0 < 1500) {
-    match chanTryRecv(srvCancel.reapDoneChan) {
-      Some(_) -> reaped <- true,
-      None -> sleepMs(5),
+  let reaped = for () {
+    if (monotonicMs() - reapWait0 < 1500) {
+      match chanTryRecv(srvCancel.reapDoneChan) {
+        Some(_) -> true,
+        None -> {
+          sleepMs(5);
+          continue()
+        },
+      }
+    } else {
+      false
     }
   };
-  assertTrue("fiber_ws_cancel_reaped_cleanly", @reaped);
+  assertTrue("fiber_ws_cancel_reaped_cleanly", reaped);
   wsClose(stuckWs)
 }
 
@@ -2239,8 +2262,11 @@ def testFiberBodyStreamFairnessAndSseCancel(): Void = {
   };
   let _ = tcpWrite(sseSock, "GET /sse-stuck HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
   let waitOpen0 = monotonicMs();
-  while (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500) {
-    sleepMs(5)
+  for () {
+    if (atomicLoad(sseOpenCount) == 0 && monotonicMs() - waitOpen0 < 1500) {
+      sleepMs(5);
+      continue()
+    } else ()
   };
   assertTrue("w1_sse_stuck_opened", atomicLoad(sseOpenCount) == 1);
 
@@ -2256,14 +2282,20 @@ def testFiberBodyStreamFairnessAndSseCancel(): Void = {
   );
   assertTrue("w1_sse_cancel_bounded_deadline", shutDt < 250);
   let reapWait0 = monotonicMs();
-  let reaped = cell false;
-  while (!@reaped && monotonicMs() - reapWait0 < 1500) {
-    match chanTryRecv(srv.reapDoneChan) {
-      Some(_) -> reaped <- true,
-      None -> sleepMs(5),
+  let reaped = for () {
+    if (monotonicMs() - reapWait0 < 1500) {
+      match chanTryRecv(srv.reapDoneChan) {
+        Some(_) -> true,
+        None -> {
+          sleepMs(5);
+          continue()
+        },
+      }
+    } else {
+      false
     }
   };
-  assertTrue("w1_sse_cancel_reaped_cleanly", @reaped);
+  assertTrue("w1_sse_cancel_reaped_cleanly", reaped);
   tcpClose(sseSock)
 }
 

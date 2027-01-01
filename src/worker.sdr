@@ -68,39 +68,25 @@ def registerWorkerStream(nextChunk: () -> Option String): Int = {
   id
 }
 
-def lookupWorkerStream(id: Int): Option (() -> Option String) = {
-  let cur = cell @gWorkerStreams;
-  let found: Cell (Option (() -> Option String)) = cell None;
-  while (match @cur { Nil -> false, Cons(_, _) -> true } && match @found { None -> true, Some(_) -> false }) {
-    match @cur {
-      Nil -> (),
-      Cons((sid, fn), rest) -> {
-        if (sid == id) {
-          found <- Some(fn)
-        } else ();
-        cur <- rest
-      },
+def lookupWorkerStream(id: Int): Option (() -> Option String) =
+  for (cur = @gWorkerStreams) {
+    match cur {
+      Nil -> None,
+      Cons((sid, fn), rest) ->
+        if (sid == id) Some(fn) else continue(rest),
     }
-  };
-  @found
-}
+  }
 
 /// Cancel and release a registered Worker stream handle (invoked from JS `ReadableStream.cancel`).
 pub def workerStreamCancel(streamId: Int): Void = {
-  let cur = cell @gWorkerStreams;
-  let kept: Cell (List (Int, () -> Option String)) = cell Nil;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons((sid, fn), rest) -> {
-        cur <- rest;
-        if (sid != streamId) {
-          kept <- Cons((sid, fn), @kept)
-        } else ()
-      },
+  let kept = for (cur = @gWorkerStreams, acc: List (Int, () -> Option String) = Nil) {
+    match cur {
+      Nil -> acc,
+      Cons((sid, fn), rest) ->
+        if (sid != streamId) continue(rest, Cons((sid, fn), acc)) else continue(rest, acc),
     }
   };
-  gWorkerStreams <- listRev(@kept)
+  gWorkerStreams <- listRev(kept)
 }
 
 /// Pull the next chunk from a registered Worker `BodyStream` handle (invoked from JS `ReadableStream.pull`).
@@ -125,10 +111,11 @@ pub def workerStreamPull(streamId: Int): String = match lookupWorkerStream(strea
 def immBytesToCryptoBytes(bs: ImmArray Int): CryptoBytes = {
   let n = immArrayLen(bs);
   let arr = arrayNew(n, 0);
-  let i = cell 0;
-  while (@i < n) {
-    arraySet(arr, @i, immArrayGet(bs, @i) & 255);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      arraySet(arr, i, immArrayGet(bs, i) & 255);
+      continue(i + 1)
+    } else ()
   };
   CryptoMkBytes(arr, n)
 }
@@ -136,10 +123,11 @@ def immBytesToCryptoBytes(bs: ImmArray Int): CryptoBytes = {
 def cryptoBytesToImmBytes(cb: CryptoBytes): ImmArray Int = match cb {
   CryptoMkBytes(arr, n) -> {
     let out = arrayNew(n, 0);
-    let i = cell 0;
-    while (@i < n) {
-      arraySet(out, @i, arrayGet(arr, @i) & 255);
-      i <- @i + 1
+    for (i = 0) {
+      if (i < n) {
+        arraySet(out, i, arrayGet(arr, i) & 255);
+        continue(i + 1)
+      } else ()
     };
     arrayFreeze(out)
   },
@@ -161,41 +149,26 @@ pub def fromWorkerMethod(m: CfMethod): Method = match m {
 /// or as a legacy JSON object `{"k":"v"}`.
 pub def parseWorkerHeadersJson(headersJson: String): Headers =
   match jsonParse(headersJson) {
-    Ok(VArr(items)) -> {
-      let cur = cell items;
-      let hdrs = cell headersEmpty();
-      while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-        match @cur {
-          Nil -> (),
-          Cons(entry, rest) -> {
-            cur <- rest;
-            match entry {
-              VArr(Cons(VStr(k), Cons(VStr(v), _))) ->
-                hdrs <- headersAppend(@hdrs, k, v),
-              _ -> (),
-            }
+    Ok(VArr(items)) ->
+      for (cur = items, hdrs = headersEmpty()) {
+        match cur {
+          Nil -> hdrs,
+          Cons(entry, rest) -> match entry {
+            VArr(Cons(VStr(k), Cons(VStr(v), _))) -> continue(rest, headersAppend(hdrs, k, v)),
+            _ -> continue(rest, hdrs),
           },
         }
-      };
-      @hdrs
-    },
-    Ok(VObj(fs)) -> {
-      let cur = cell fs;
-      let hdrs = cell headersEmpty();
-      while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-        match @cur {
-          Nil -> (),
-          Cons((k, v), rest) -> {
-            cur <- rest;
-            match v {
-              VStr(s) -> hdrs <- headersAppend(@hdrs, k, s),
-              _ -> (),
-            }
+      },
+    Ok(VObj(fs)) ->
+      for (cur = fs, hdrs = headersEmpty()) {
+        match cur {
+          Nil -> hdrs,
+          Cons((k, v), rest) -> match v {
+            VStr(s) -> continue(rest, headersAppend(hdrs, k, s)),
+            _ -> continue(rest, hdrs),
           },
         }
-      };
-      @hdrs
-    },
+      },
     _ -> headersEmpty(),
   }
 
@@ -258,18 +231,13 @@ pub def (Service svc Request Response) => handleWorkerRequest(
 // ============================================================================
 
 def headersToJsonPairs(hdrs: Headers): Value = {
-  let cur = cell headersToList(hdrs);
-  let out: Cell (List Value) = cell Nil;
-  while (match @cur { Nil -> false, Cons(_, _) -> true }) {
-    match @cur {
-      Nil -> (),
-      Cons((k, v), rest) -> {
-        cur <- rest;
-        out <- Cons(VArr([VStr(k), VStr(v)]), @out)
-      },
+  let out = for (cur = headersToList(hdrs), acc: List Value = Nil) {
+    match cur {
+      Nil -> acc,
+      Cons((k, v), rest) -> continue(rest, Cons(VArr([VStr(k), VStr(v)]), acc)),
     }
   };
-  VArr(listRev(@out))
+  VArr(listRev(out))
 }
 
 def encodeWorkerErrorJson(code: String, message: String): String =

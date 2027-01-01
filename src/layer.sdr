@@ -74,41 +74,40 @@ def appendVary(resp: Response, token: String): Response = {
     resp
   } else {
     let allLines = headersGetAll(resp.headers, "vary");
-    let tokensRev: Cell (List String) = cell Nil;
-    let hasStar = cell (tokTrim == "*");
-    let curLine = cell allLines;
-    while (match @curLine { Nil -> false, Cons(_, _) -> true }) {
-      match @curLine {
-        Nil -> (),
+    let (tokensRev, hasStar) = for (curLine = allLines, acc: List String = Nil, star = tokTrim == "*") {
+      match curLine {
+        Nil -> (acc, star),
         Cons(line, restLines) -> {
-          curLine <- restLines;
           let n = strLen(line);
-          let i = cell 0;
-          while (@i < n) {
-            let start = @i;
-            let comma = cell start;
-            while (@comma < n && strByteAt(line, @comma) != 44) {
-              comma <- @comma + 1
-            };
-            let endIdx = @comma;
-            let item = trimOws(strSlice(line, start, endIdx));
-            if (item == "*") {
-              hasStar <- true
-            } else if (strLen(item) > 0 && !tokenListContainsCi(@tokensRev, asciiLower(item))) {
-              tokensRev <- Cons(item, @tokensRev)
-            } else ();
-            i <- if (endIdx < n) endIdx + 1 else n
-          }
+          let (nextAcc, nextStar) = for (i = 0, a = acc, s = star) {
+            if (i < n) {
+              let endIdx = for (comma = i) {
+                if (comma < n && strByteAt(line, comma) != 44) continue(comma + 1) else comma
+              };
+              let item = trimOws(strSlice(line, i, endIdx));
+              let nextI = if (endIdx < n) endIdx + 1 else n;
+              if (item == "*") {
+                continue(nextI, a, true)
+              } else if (strLen(item) > 0 && !tokenListContainsCi(a, asciiLower(item))) {
+                continue(nextI, Cons(item, a), s)
+              } else {
+                continue(nextI, a, s)
+              }
+            } else {
+              (a, s)
+            }
+          };
+          continue(restLines, nextAcc, nextStar)
         },
       }
     };
-    if (@hasStar) {
+    if (hasStar) {
       responseSetHeader(resp, "vary", "*")
     } else {
-      let finalRev = if (tokenListContainsCi(@tokensRev, asciiLower(tokTrim))) {
-        @tokensRev
+      let finalRev = if (tokenListContainsCi(tokensRev, asciiLower(tokTrim))) {
+        tokensRev
       } else {
-        Cons(tokTrim, @tokensRev)
+        Cons(tokTrim, tokensRev)
       };
       responseSetHeader(resp, "vary", strJoin(listRev(finalRev), ", "))
     }
@@ -258,42 +257,41 @@ pub def gzipLayer(minBytes: Int, level: Int): GzipLayer = GzipLayer {
 def acceptsGzip(acceptEncoding: String): Bool = {
   let lower = asciiLower(acceptEncoding);
   let n = strLen(lower);
-  let i = cell 0;
-  let found = cell false;
-  while (@i < n && !@found) {
-    let start = @i;
-    let comma = cell start;
-    while (@comma < n && strByteAt(lower, @comma) != 44) {
-      comma <- @comma + 1
-    };
-    let endIdx = @comma;
-    let item = trimOws(strSlice(lower, start, endIdx));
-    let semi = cell 0;
-    let inLen = strLen(item);
-    while (@semi < inLen && strByteAt(item, @semi) != 59) {
-      semi <- @semi + 1
-    };
-    let coding = trimOws(strSlice(item, 0, @semi));
-    if (coding == "gzip") {
-      let params = if (@semi < inLen) trimOws(strSlice(item, @semi + 1, inLen)) else "";
-      if (params != "q=0" && params != "q=0.0" && params != "q=0.00" && params != "q=0.000") {
-        found <- true
-      } else ()
-    } else ();
-    i <- if (endIdx < n) endIdx + 1 else n
-  };
-  @found
+  for (i = 0) {
+    if (i < n) {
+      let endIdx = for (comma = i) {
+        if (comma < n && strByteAt(lower, comma) != 44) continue(comma + 1) else comma
+      };
+      let item = trimOws(strSlice(lower, i, endIdx));
+      let inLen = strLen(item);
+      let semi = for (s = 0) {
+        if (s < inLen && strByteAt(item, s) != 59) continue(s + 1) else s
+      };
+      let coding = trimOws(strSlice(item, 0, semi));
+      if (coding == "gzip") {
+        let params = if (semi < inLen) trimOws(strSlice(item, semi + 1, inLen)) else "";
+        if (params != "q=0" && params != "q=0.0" && params != "q=0.00" && params != "q=0.000") {
+          true
+        } else {
+          continue(if (endIdx < n) endIdx + 1 else n)
+        }
+      } else {
+        continue(if (endIdx < n) endIdx + 1 else n)
+      }
+    } else {
+      false
+    }
+  }
 }
 
 /// Return `true` when `contentType` denotes a media type that is already compressed
 /// (or a streaming event feed) so `GzipLayer` / HMR caches skip redundant CPU work.
 pub def isAlreadyCompressedContentType(contentType: String): Bool = {
   let n = strLen(contentType);
-  let semi = cell 0;
-  while (@semi < n && strByteAt(contentType, @semi) != 59) {
-    semi <- @semi + 1
+  let semi = for (s = 0) {
+    if (s < n && strByteAt(contentType, s) != 59) continue(s + 1) else s
   };
-  let mime = asciiLower(trimOws(strSlice(contentType, 0, @semi)));
+  let mime = asciiLower(trimOws(strSlice(contentType, 0, semi)));
   if (strLen(mime) == 0) {
     false
   } else if (strStartsWith(mime, "video/") || strStartsWith(mime, "audio/")) {
@@ -392,10 +390,11 @@ def compBytesToImmArray(cb: CompBytes): ImmArray Int = match cb {
       arr
     } else {
       let out = arrayNew(n, 0);
-      let i = cell 0;
-      while (@i < n) {
-        arraySet(out, @i, immArrayGet(arr, @i) & 255);
-        i <- @i + 1
+      for (i = 0) {
+        if (i < n) {
+          arraySet(out, i, immArrayGet(arr, i) & 255);
+          continue(i + 1)
+        } else ()
       };
       arrayFreeze(out)
     },
@@ -416,43 +415,41 @@ def gzipIfNoneMatchMatchesOpt(reqHdrs: Headers, etagOpt: Option String): Bool = 
     None -> None,
   };
   let lines = headersGetAll(reqHdrs, "if-none-match");
-  let curLine = cell lines;
-  let matched = cell false;
-  while (match @curLine { Nil -> false, Cons(_, _) -> true } && !@matched) {
-    match @curLine {
-      Nil -> (),
+  for (curLine = lines) {
+    match curLine {
+      Nil -> false,
       Cons(line, restLines) -> {
-        curLine <- restLines;
         let n = strLen(line);
-        let i = cell 0;
-        while (@i < n && !@matched) {
-          let start = @i;
-          let inQuote = cell false;
-          let j = cell start;
-          while (@j < n && (@inQuote || strByteAt(line, @j) != 44)) {
-            if (strByteAt(line, @j) == 34) {
-              inQuote <- !@inQuote
-            } else ();
-            j <- @j + 1
-          };
-          let item = trimOws(strSlice(line, start, @j));
-          if (item == "*") {
-            matched <- true
-          } else if (strLen(item) > 0) {
-            match curOpaqueOpt {
-              Some(curOpaque) ->
-                if (stripWeakTagPrefix(item) == curOpaque) {
-                  matched <- true
-                } else (),
-              None -> (),
-            }
-          } else ();
-          i <- if (@j < n) @j + 1 else n
-        }
+        let hit = for (i = 0) {
+          if (i < n) {
+            let j = for (pos = i, inQuote = false) {
+              if (pos < n && (inQuote || strByteAt(line, pos) != 44)) {
+                let nextQ = if (strByteAt(line, pos) == 34) !inQuote else inQuote;
+                continue(pos + 1, nextQ)
+              } else {
+                pos
+              }
+            };
+            let item = trimOws(strSlice(line, i, j));
+            let matchedItem = if (item == "*") {
+              true
+            } else if (strLen(item) > 0) {
+              match curOpaqueOpt {
+                Some(curOpaque) -> stripWeakTagPrefix(item) == curOpaque,
+                None -> false,
+              }
+            } else {
+              false
+            };
+            if (matchedItem) true else continue(if (j < n) j + 1 else n)
+          } else {
+            false
+          }
+        };
+        if (hit) true else continue(restLines)
       },
     }
-  };
-  @matched
+  }
 }
 
 /// Return `true` when `reqHdrs`'s `If-None-Match` header matches `etag` (RFC 9110 weak comparison).
@@ -499,39 +496,41 @@ data GzipRangeResult {
 def parseGzipByteRange(hdr: String, totalSize: Int64): GzipRangeResult = {
   let trimmed = trimOws(hdr);
   let nAll = strLen(trimmed);
-  let eq = cell -1;
-  let ei = cell 0;
-  while (@ei < nAll && @eq < 0) {
-    if (strByteAt(trimmed, @ei) == 61) { eq <- @ei } else ();
-    ei <- @ei + 1
+  let eq = for (ei = 0) {
+    if (ei < nAll) {
+      if (strByteAt(trimmed, ei) == 61) ei else continue(ei + 1)
+    } else {
+      -1
+    }
   };
-  if (@eq <= 0) {
+  if (eq <= 0) {
     GzipRangeIgnore
   } else {
-    let unit = asciiLower(trimOws(strSlice(trimmed, 0, @eq)));
+    let unit = asciiLower(trimOws(strSlice(trimmed, 0, eq)));
     if (unit != "bytes") {
       GzipRangeIgnore
     } else if (totalSize <= 0) {
       GzipRangeUnsatisfiable
     } else {
-      let spec = trimOws(strSlice(trimmed, @eq + 1, nAll));
+      let spec = trimOws(strSlice(trimmed, eq + 1, nAll));
       let n = strLen(spec);
-      let comma = cell -1;
-      let ci = cell 0;
-      while (@ci < n && @comma < 0) {
-        if (strByteAt(spec, @ci) == 44) { comma <- @ci } else ();
-        ci <- @ci + 1
+      let comma = for (ci = 0) {
+        if (ci < n) {
+          if (strByteAt(spec, ci) == 44) ci else continue(ci + 1)
+        } else {
+          -1
+        }
       };
-      if (@comma >= 0) {
+      if (comma >= 0) {
         GzipRangeIgnore
       } else {
-        let dash = cell -1;
-        let i = cell 0;
-        while (@i < n && @dash < 0) {
-          if (strByteAt(spec, @i) == 45) { dash <- @i } else ();
-          i <- @i + 1
+        let d = for (i = 0) {
+          if (i < n) {
+            if (strByteAt(spec, i) == 45) i else continue(i + 1)
+          } else {
+            -1
+          }
         };
-        let d = @dash;
         if (d < 0) {
           GzipRangeIgnore
         } else {
@@ -593,10 +592,11 @@ def sliceImmBytesRange(bs: ImmArray Int, start: Int64, partLen: Int64): ImmArray
   let sInt = start;
   let pInt = partLen;
   let out = arrayNew(pInt, 0);
-  let i = cell 0;
-  while (@i < pInt) {
-    arraySet(out, @i, immArrayGet(bs, sInt + @i));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < pInt) {
+      arraySet(out, i, immArrayGet(bs, sInt + i));
+      continue(i + 1)
+    } else ()
   };
   arrayFreeze(out)
 }
@@ -812,15 +812,13 @@ pub def signBearerToken(secret: String, subject: String): String = {
 /// returning `Ok(subject)` on valid signature or `Err(reason)` otherwise.
 pub def verifyBearerToken(secret: String, token: String): Result String String = {
   let n = strLen(token);
-  let dot = cell -1;
-  let i = cell 0;
-  while (@i < n && @dot < 0) {
-    if (strByteAt(token, @i) == 46) {
-      dot <- @i
-    } else ();
-    i <- @i + 1
+  let d = for (i = 0) {
+    if (i < n) {
+      if (strByteAt(token, i) == 46) i else continue(i + 1)
+    } else {
+      -1
+    }
   };
-  let d = @dot;
   if (d <= 0 || d >= n - 1) {
     Err("malformed bearer token")
   } else {
